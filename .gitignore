@@ -1,0 +1,7 @@
+.dle-test/
+*.zip
+*.zip.hash
+update-v*.json
+Module/engine/poiskkino/log/*.txt
+Module/engine/poiskkino/data/config.php
+Module/engine/poiskkino/data/update_state.json

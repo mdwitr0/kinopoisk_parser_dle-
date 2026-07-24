@@ -1,0 +1,23 @@
+services:
+  web:
+    build: ./php
+    ports:
+      - "58020:80"
+    volumes:
+      - ../.dle-test/www:/var/www/html
+      - ../Module:/opt/module:ro
+    depends_on:
+      - db
+
+  db:
+    image: mariadb:10.6
+    environment:
+      MYSQL_DATABASE: dle
+      MYSQL_USER: dle
+      MYSQL_PASSWORD: dle
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - dbdata:/var/lib/mysql
+
+volumes:
+  dbdata:

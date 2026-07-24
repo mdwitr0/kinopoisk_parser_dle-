@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<dleplugin>
+	<name>ПоискКино — данные о фильмах</name>
+	<description>Автозаполнение и обновление новостей данными api.poiskkino.dev</description>
+	<icon></icon>
+	<version>0.1.0</version>
+	<dleversion>14.0</dleversion>
+	<versioncompare>greater</versioncompare>
+	<upgradeurl></upgradeurl>
+	<filedelete>0</filedelete>
+	<needplugin></needplugin>
+	<mnotice>0</mnotice>
+	<mysqlinstall><![CDATA[INSERT INTO `{prefix}_admin_sections` (`name`, `title`, `descr`, `icon`, `allow_groups`) VALUES ('poiskkino', 'ПоискКино', 'Данные о фильмах из ПоискКино', '', '1');
+CREATE TABLE IF NOT EXISTS `{prefix}_poiskkino_news` (
+`id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+`news_id` INT UNSIGNED NOT NULL,
+`kp_id` INT UNSIGNED NOT NULL,
+`is_series` TINYINT(1) NOT NULL DEFAULT 0,
+`status` VARCHAR(32) NOT NULL DEFAULT '',
+`seasons_json` TEXT NULL,
+`last_check_at` INT UNSIGNED NOT NULL DEFAULT 0,
+`completed` TINYINT(1) NOT NULL DEFAULT 0,
+`fail_count` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+`created_at` INT UNSIGNED NOT NULL,
+`updated_at` INT UNSIGNED NOT NULL,
+PRIMARY KEY (`id`),
+UNIQUE KEY `uniq_news` (`news_id`),
+KEY `idx_kp` (`kp_id`),
+KEY `idx_due` (`completed`, `last_check_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;]]></mysqlinstall>
+	<mysqlupgrade><![CDATA[CREATE TABLE IF NOT EXISTS `{prefix}_poiskkino_news` (
+`id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+`news_id` INT UNSIGNED NOT NULL,
+`kp_id` INT UNSIGNED NOT NULL,
+`is_series` TINYINT(1) NOT NULL DEFAULT 0,
+`status` VARCHAR(32) NOT NULL DEFAULT '',
+`seasons_json` TEXT NULL,
+`last_check_at` INT UNSIGNED NOT NULL DEFAULT 0,
+`completed` TINYINT(1) NOT NULL DEFAULT 0,
+`fail_count` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+`created_at` INT UNSIGNED NOT NULL,
+`updated_at` INT UNSIGNED NOT NULL,
+PRIMARY KEY (`id`),
+UNIQUE KEY `uniq_news` (`news_id`),
+KEY `idx_kp` (`kp_id`),
+KEY `idx_due` (`completed`, `last_check_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;]]></mysqlupgrade>
+	<mysqlenable><![CDATA[]]></mysqlenable>
+	<mysqldisable><![CDATA[]]></mysqldisable>
+	<mysqldelete><![CDATA[DELETE FROM `{prefix}_admin_sections` WHERE `name`='poiskkino';]]></mysqldelete>
+	<phpinstall><![CDATA[]]></phpinstall>
+	<phpupgrade><![CDATA[]]></phpupgrade>
+	<phpenable><![CDATA[]]></phpenable>
+	<phpdisable><![CDATA[]]></phpdisable>
+	<phpdelete><![CDATA[]]></phpdelete>
+	<notice><![CDATA[Таблица poiskkino_news при удалении плагина сохраняется — в ней связки новостей с Kinopoisk ID.]]></notice>
+	<file name="engine/inc/addnews.php">
+		<operation action="after">
+			<searchcode><![CDATA[$categories_list = CategoryNewsSelection( 0, 0 );]]></searchcode>
+			<replacecode><![CDATA[include ENGINE_DIR . '/poiskkino/inc/news.php';]]></replacecode>
+			<enabled>1</enabled>
+		</operation>
+	</file>
+	<file name="engine/inc/editnews.php">
+		<operation action="after">
+			<searchcode><![CDATA[$categories_list = CategoryNewsSelection( $cat_list, 0 );]]></searchcode>
+			<replacecode><![CDATA[include ENGINE_DIR . '/poiskkino/inc/news.php';]]></replacecode>
+			<enabled>1</enabled>
+		</operation>
+	</file>
+	<file name="engine/modules/show.full.php">
+		<operation action="before">
+			<searchcode><![CDATA[$category_id = intval( $row['category'] );]]></searchcode>
+			<replacecode><![CDATA[include_once ENGINE_DIR . '/poiskkino/inc/view.php';]]></replacecode>
+			<enabled>1</enabled>
+		</operation>
+	</file>
+	<file name="engine/ajax/poiskkino_cron.php">
+		<operation action="create">
+			<replacecode><![CDATA[<?php
+// Крон-эндпоинт модуля ПоискКино: обновление данных постов без ожидания просмотров.
+// Секрет принимается только в POST-теле (не в GET — не оседает в логах веб-серверов).
+define('DATALIFEENGINE', true);
+define('ROOT_DIR', realpath(__DIR__ . '/../..'));
+define('ENGINE_DIR', ROOT_DIR . '/engine');
+include_once ENGINE_DIR . '/poiskkino/cron.php';
+]]></replacecode>
+			<enabled>1</enabled>
+		</operation>
+	</file>
+</dleplugin>
