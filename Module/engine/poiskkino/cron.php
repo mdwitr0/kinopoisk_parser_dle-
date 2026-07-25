@@ -1,14 +1,28 @@
 <?php
 // Обработчик крона (включается шимом engine/ajax/poiskkino_cron.php): проверка секрета
-// из POST-тела → Updater::cronRun. При исчерпанном лимите — остановка прогона с логом.
+// из POST-тела → Updater::cronRun. При исчерпанном лимите — остановка прогона с логом
+// (логирование — внутри Updater::cronRun).
 if (!defined('DATALIFEENGINE')) {
     header('HTTP/1.1 403 Forbidden');
     die('Hacking attempt!');
 }
 
-include_once __DIR__ . '/loader.php';
+include_once __DIR__ . '/boot.php';
 
 header('Content-Type: application/json; charset=utf-8');
-// Каркас (этап 4): честный ответ вместо тихого no-op.
-http_response_code(503);
-echo json_encode(['error' => 'not_implemented']);
+
+// Секрет — только в теле POST (не в GET, не оседает в логах веб-серверов). Пустой секрет
+// в конфиге ТОЖЕ запрещает доступ: hash_equals('', '') вернул бы true, поэтому пустой
+// настроенный секрет проверяем отдельно — крон не должен молча "работать" без него.
+$configuredSecret = (string)(poiskkino_config()['cron_secret'] ?? '');
+$providedSecret = (string)($_POST['secret'] ?? '');
+
+if ($configuredSecret === '' || !hash_equals($configuredSecret, $providedSecret)) {
+    http_response_code(403);
+    echo json_encode(['ok' => false, 'error' => 'forbidden']);
+    exit;
+}
+
+$summary = (new \Poiskkino\Dle\Updater())->cronRun();
+
+echo json_encode(['ok' => true, 'summary' => $summary]);

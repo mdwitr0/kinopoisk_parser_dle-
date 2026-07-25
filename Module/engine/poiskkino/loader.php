@@ -32,8 +32,22 @@ function poiskkino_config(): array
 
     $defaults = include __DIR__ . '/data/config.defaults.php';
     $userFile = __DIR__ . '/data/config.php';
-    $user = is_file($userFile) ? include $userFile : [];
 
-    $config = array_merge($defaults, is_array($user) ? $user : []);
+    $user = [];
+    if (is_file($userFile)) {
+        $loaded = include $userFile;
+        if (is_array($loaded)) {
+            $user = $loaded;
+        } else {
+            // Файл есть, но вернул не массив (порча/ручная правка вопреки «не редактировать») —
+            // НЕ молчим: канон запрещает тихий откат на дефолт при невалидных данных. Модульный
+            // Logger тут нельзя (он сам читает poiskkino_config → рекурсия на незавершённом кэше),
+            // поэтому честный сигнал через error_log.
+            error_log('poiskkino: data/config.php повреждён (ожидался array, получен '
+                . gettype($loaded) . ') — применяются значения по умолчанию');
+        }
+    }
+
+    $config = array_merge($defaults, $user);
     return $config;
 }
