@@ -130,6 +130,7 @@ class TokenStatus
             'reset_human' => $this->resetHuman($resetAt),
             'message' => $message,
             'dashboard_url' => (string) ($config['dashboard_url'] ?? ''),
+            'get_key_url' => (string) ($config['get_key_url'] ?? ''),
         ];
     }
 }

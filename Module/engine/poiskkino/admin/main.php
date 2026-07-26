@@ -88,8 +88,17 @@ function poiskkino_token_widget_html(array $w): string
     $resetHuman = (string) ($w['reset_human'] ?? '');
     $resetLine = $resetHuman !== '' ? ('<p>Сброс лимита: ' . poiskkino_h($resetHuman) . '</p>') : '';
 
+    // Ключа нет / не работает — главное действие «Получить ключ» (регистрация + выпуск токена),
+    // а не «Обновить тариф» (управление тарифом бессмысленно без ключа). Показываем обе.
+    $getKeyBtn = '';
+    if (($state === 'nokey' || $state === 'dead') && !empty($w['get_key_url'])) {
+        $getKeyBtn = '<a href="' . poiskkino_h($w['get_key_url']) . '" target="_blank" class="btn btn-success">'
+            . '<i class="fa fa-key"></i> Получить ключ</a>';
+    }
+
     return '<div class="alert ' . $alertClass . '"><h4>' . poiskkino_h($title) . '</h4>'
-        . '<p>' . poiskkino_h($w['message'] ?? '') . '</p></div>' . $resetLine . $dashboardBtn;
+        . '<p>' . poiskkino_h($w['message'] ?? '') . '</p></div>' . $resetLine
+        . '<div class="pk-actions">' . $getKeyBtn . $dashboardBtn . '</div>';
 }
 
 /**
@@ -198,7 +207,14 @@ $pkShowUpdateButton = $pkHasUpdate && !$pkKnownRequiresReinstall;
 ob_start();
 ?>
 <style>
-.pk-page-nav{margin-bottom:15px}
+/* Табы модуля со своими явными цветами: на скинах DLE 19/2026 (Limitless) нативный .nav-tabs
+   красит ссылки белым по светлому фону → текст пропадал. !important и scope по .pk-page-nav
+   держат читаемость на любом хост-скине, не задевая другие табы админки. */
+.pk-page-nav{margin:0 0 15px;padding:0;list-style:none;border-bottom:1px solid #ddd;overflow:hidden;background:none !important;box-shadow:none !important}
+.pk-page-nav>li{float:left;margin:0 4px -1px 0}
+.pk-page-nav>li>a{display:block;padding:8px 15px;color:#333 !important;background:#fafafa !important;border:1px solid #ddd;border-bottom:0;border-radius:4px 4px 0 0;text-decoration:none;font-weight:400;line-height:20px}
+.pk-page-nav>li>a:hover,.pk-page-nav>li>a:focus{color:#23527c !important;background:#eef3f7 !important}
+.pk-page-nav>li.active>a,.pk-page-nav>li.active>a:hover{color:#23527c !important;background:#fff !important;font-weight:600;cursor:default}
 .pk-limit-big{font-size:32px;font-weight:600;margin-bottom:10px}
 .pk-limit-remaining{color:#3c8dbc}
 .pk-limit-sep{margin:0 4px;color:#999}
@@ -318,9 +334,12 @@ ob_start();
         var titles = {nokey: 'Ключ не задан', dead: 'Ключ не работает', bad: 'Лимит исчерпан', error: 'Нет связи с API'};
         var title = titles[state] || 'Статус неизвестен';
         var resetLine = w.reset_human ? ('<p>Сброс лимита: ' + pkEsc(w.reset_human) + '</p>') : '';
+        var getKeyBtn = ((state === 'nokey' || state === 'dead') && w.get_key_url)
+            ? '<a href="' + pkEsc(w.get_key_url) + '" target="_blank" class="btn btn-success"><i class="fa fa-key"></i> Получить ключ</a>'
+            : '';
 
         return '<div class="alert ' + alertClass + '"><h4>' + pkEsc(title) + '</h4><p>' + pkEsc(w.message || '') + '</p></div>'
-            + resetLine + dashboardBtn;
+            + resetLine + '<div class="pk-actions">' + getKeyBtn + dashboardBtn + '</div>';
     }
 
     function pkRefreshTokenWidget() {

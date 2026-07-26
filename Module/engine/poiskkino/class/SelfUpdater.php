@@ -47,8 +47,11 @@ class SelfUpdater
     }
 
     /**
-     * Запрос манифеста, обновление state (last_check_at + remote, чужие ключи не трогаем);
-     * возвращает данные удалённой версии. Сеть/битый JSON — не молчим, честное исключение.
+     * Запрос манифеста, обновление state (чужие ключи не трогаем); возвращает данные удалённой
+     * версии. Сеть/битый JSON — не молчим, честное исключение. last_check_at продвигаем В ЛЮБОМ
+     * случае (и на успех, и на сбой) — иначе постоянно недоступный/404 манифест держал бы
+     * dueForCheck() в true и слал бы блокирующий сетевой запрос на КАЖДЫЙ рендер страницы;
+     * remote (последний известный манифест) обновляем только при успехе.
      */
     public function checkForUpdate(): array
     {
@@ -57,16 +60,26 @@ class SelfUpdater
             throw new \RuntimeException('update_manifest_url не задан в конфиге модуля');
         }
 
-        $body = $this->curlGet($url);
-
-        $manifest = json_decode($body, true);
-        if (!is_array($manifest) || !isset($manifest['version'], $manifest['sha1'], $manifest['url'])) {
-            $this->logger->error('манифест обновления повреждён или не содержит обязательных полей', ['url' => $url]);
-            throw new ApiTransportException('манифест обновления повреждён или не содержит обязательных полей');
-        }
-
+        // Отметку времени проверки ставим до сети: и успех, и сбой должны отодвинуть следующую
+        // автопроверку на selfupdate_check_interval_min (бэкофф от недоступного манифеста).
         $state = $this->readState();
         $state[self::STATE_KEY_LAST_CHECK] = time();
+
+        try {
+            $body = $this->curlGet($url);
+
+            $manifest = json_decode($body, true);
+            if (!is_array($manifest) || !isset($manifest['version'], $manifest['sha1'], $manifest['url'])) {
+                $this->logger->error('манифест обновления повреждён или не содержит обязательных полей', ['url' => $url]);
+                throw new ApiTransportException('манифест обновления повреждён или не содержит обязательных полей');
+            }
+        } catch (\Throwable $e) {
+            // Сбой не глотаем (пробрасываем наверх для показа админу), но время проверки фиксируем,
+            // чтобы не долбить недоступный манифест на каждой загрузке страницы.
+            $this->writeState($state);
+            throw $e;
+        }
+
         $state[self::STATE_KEY_REMOTE] = $manifest;
         $this->writeState($state);
 

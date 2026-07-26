@@ -58,7 +58,13 @@ $poiskkinoLogText = implode("\n", $poiskkinoLogLines);
 ob_start();
 ?>
 <style>
-.pk-page-nav{margin-bottom:15px}
+/* Табы модуля со своими явными цветами (см. main.php): нативный .nav-tabs на скинах DLE 19/2026
+   красит текст белым по светлому фону → пропадал. Scope по .pk-page-nav + !important. */
+.pk-page-nav{margin:0 0 15px;padding:0;list-style:none;border-bottom:1px solid #ddd;overflow:hidden;background:none !important;box-shadow:none !important}
+.pk-page-nav>li{float:left;margin:0 4px -1px 0}
+.pk-page-nav>li>a{display:block;padding:8px 15px;color:#333 !important;background:#fafafa !important;border:1px solid #ddd;border-bottom:0;border-radius:4px 4px 0 0;text-decoration:none;font-weight:400;line-height:20px}
+.pk-page-nav>li>a:hover,.pk-page-nav>li>a:focus{color:#23527c !important;background:#eef3f7 !important}
+.pk-page-nav>li.active>a,.pk-page-nav>li.active>a:hover{color:#23527c !important;background:#fff !important;font-weight:600;cursor:default}
 .pk-log-channels{margin-bottom:15px}
 .pk-log{max-height:520px;overflow:auto;background:#1e1e1e;color:#d4d4d4;padding:12px;border-radius:3px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all}
 .pk-log-actions{margin-top:10px}

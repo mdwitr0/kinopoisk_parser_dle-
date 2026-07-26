@@ -5,8 +5,9 @@
 //
 // xfields хранятся в колонке _post.xfields парами name|value через '||' (см.
 // engine/inc/xfields.php): внутри значения '|' → '&#124;', "\r\n" → '__NEWL__'.
-// При обновлении текущие значения читаются через xfieldsdataload() и мержатся с новыми —
-// немапленные поля сайта (заведённые руками в админке) никогда не стираются.
+// При обновлении текущие значения читаются через Xfields::parseData() (совместимость DLE 14–19 и
+// DLE 2026, где нет xfieldsdataload()) и мержатся с новыми — немапленные поля сайта (заведённые
+// руками в админке) никогда не стираются.
 
 namespace Poiskkino\Dle;
 
@@ -107,7 +108,7 @@ class NewsWriter
             throw new \RuntimeException('NewsWriter::update: пост id=' . $newsId . ' не найден');
         }
 
-        $existingXfields = xfieldsdataload((string)($row['xfields'] ?? ''));
+        $existingXfields = Xfields::parseData((string)($row['xfields'] ?? ''));
         $newXfields = is_array($changes['xfields'] ?? null) ? $changes['xfields'] : [];
         $mergedXfields = array_merge($existingXfields, $newXfields);
         $xfieldsString = $this->serializeXfields($mergedXfields);

@@ -12,7 +12,7 @@ $pkConfig = poiskkino_config();
 $pkActivePage = 'import';
 $pkNavItems = ['main' => 'Главная', 'settings' => 'Настройки', 'import' => 'Импорт', 'log' => 'Журнал'];
 
-$pkNav = '<ul class="nav nav-tabs pk-nav-tabs">';
+$pkNav = '<ul class="nav nav-tabs pk-page-nav">';
 foreach ($pkNavItems as $pkSlug => $pkLabel) {
     $pkNav .= '<li class="' . ($pkSlug === $pkActivePage ? 'active' : '') . '">'
         . '<a href="?mod=poiskkino&amp;pk_page=' . $pkSlug . '">' . $pkLabel . '</a></li>';
@@ -81,6 +81,13 @@ $content = $pkNav . '
 </div>
 
 <style>
+/* Табы модуля со своими явными цветами (см. main.php): нативный .nav-tabs на скинах DLE 19/2026
+   красит текст белым по светлому фону → пропадал. Scope по .pk-page-nav + !important. */
+.pk-page-nav{margin:0 0 15px;padding:0;list-style:none;border-bottom:1px solid #ddd;overflow:hidden;background:none !important;box-shadow:none !important}
+.pk-page-nav>li{float:left;margin:0 4px -1px 0}
+.pk-page-nav>li>a{display:block;padding:8px 15px;color:#333 !important;background:#fafafa !important;border:1px solid #ddd;border-bottom:0;border-radius:4px 4px 0 0;text-decoration:none;font-weight:400;line-height:20px}
+.pk-page-nav>li>a:hover,.pk-page-nav>li>a:focus{color:#23527c !important;background:#eef3f7 !important}
+.pk-page-nav>li.active>a,.pk-page-nav>li.active>a:hover{color:#23527c !important;background:#fff !important;font-weight:600;cursor:default}
 .pk-import-actions { margin-bottom: 15px; }
 .pk-import-actions .btn { margin-right: 8px; }
 .pk-import-report td:first-child { width: 220px; font-weight: bold; }

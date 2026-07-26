@@ -22,7 +22,7 @@ use Poiskkino\Dle\TokenStatus;
 
 // --- Живые справочники сайта (не завязаны на кэш poiskkino_config(), можно читать сразу). ----
 
-$pkXfields = xfieldsload();
+$pkXfields = \Poiskkino\Dle\Xfields::definitions();
 $pkXfieldLabels = []; // имя xfield => подпись, для проверки допустимости маппинга и для <select>
 foreach ($pkXfields as $pkXfieldDef) {
     if (is_array($pkXfieldDef) && isset($pkXfieldDef[0]) && (string)$pkXfieldDef[0] !== '') {
@@ -222,7 +222,16 @@ $pkPages = [
 
 ob_start();
 ?>
-<ul class="nav nav-tabs">
+<style>
+/* Табы модуля со своими явными цветами (см. main.php): нативный .nav-tabs на скинах DLE 19/2026
+   красит текст белым по светлому фону → пропадал. Scope по .pk-page-nav + !important. */
+.pk-page-nav{margin:0 0 15px;padding:0;list-style:none;border-bottom:1px solid #ddd;overflow:hidden;background:none !important;box-shadow:none !important}
+.pk-page-nav>li{float:left;margin:0 4px -1px 0}
+.pk-page-nav>li>a{display:block;padding:8px 15px;color:#333 !important;background:#fafafa !important;border:1px solid #ddd;border-bottom:0;border-radius:4px 4px 0 0;text-decoration:none;font-weight:400;line-height:20px}
+.pk-page-nav>li>a:hover,.pk-page-nav>li>a:focus{color:#23527c !important;background:#eef3f7 !important}
+.pk-page-nav>li.active>a,.pk-page-nav>li.active>a:hover{color:#23527c !important;background:#fff !important;font-weight:600;cursor:default}
+</style>
+<ul class="nav nav-tabs pk-page-nav">
     <?php foreach ($pkPages as $pkPageKey => $pkPageMeta): ?>
         <li class="<?= $pkPageKey === 'settings' ? 'active' : '' ?>">
             <a href="?mod=poiskkino&amp;pk_page=<?= htmlspecialchars($pkPageKey, ENT_QUOTES) ?>">
@@ -250,7 +259,7 @@ ob_start();
                 <p class="help-block">Берётся в личном кабинете ПоискКино. Пустой ключ — модуль честно откажет в работе, молча ничего не подставляет.</p>
             </div>
             <button type="submit" name="pk_check_key" value="1" class="btn btn-default"><i class="fa fa-refresh"></i> Проверить</button>
-            <a class="btn btn-default" href="<?= htmlspecialchars($pkConfig['dashboard_url'] ?? '', ENT_QUOTES) ?>" target="_blank" rel="noopener">
+            <a class="btn btn-default" href="<?= htmlspecialchars($pkConfig['get_key_url'] ?? $pkConfig['dashboard_url'] ?? '', ENT_QUOTES) ?>" target="_blank" rel="noopener">
                 <i class="fa fa-external-link"></i> Получить / продлить ключ
             </a>
             <?php if ($pkCheckedKeyStatus !== null): ?>
