@@ -11,7 +11,10 @@ check-version:
 
 $(ZIP): check-version
 	rm -f $@
-	zip -r -q $@ Module -x 'Module/engine/poiskkino/log/*' 'Module/engine/poiskkino/data/config.php' 'Module/engine/poiskkino/data/update_state.json' 'Module/engine/poiskkino/data/cache_*.json'
+	# Дескриптор poiskkino.xml обязан лежать в КОРНЕ архива (установщик плагинов DLE ищет
+	# .xml без слэша в имени, engine/ajax/plugins.php), поэтому архивируем содержимое Module/,
+	# а не саму папку Module. Раскладка распаковывается в корень сайта как есть.
+	cd Module && zip -r -q ../$@ poiskkino.xml engine -x 'engine/poiskkino/log/*' 'engine/poiskkino/data/config.php' 'engine/poiskkino/data/update_state.json' 'engine/poiskkino/data/cache_*.json'
 
 update-v$(VERSION).json: $(ZIP)
 	bash .ops/generate-manifest.sh $(ZIP)
