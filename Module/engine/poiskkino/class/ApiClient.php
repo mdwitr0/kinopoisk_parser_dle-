@@ -21,6 +21,28 @@ class ApiClient
         return $this->get('/v1.4/movie/' . $kpId);
     }
 
+    /**
+     * Сезоны и эпизоды сериала: GET /v1.4/season?movieId=…&limit=250 — одна страница.
+     * Эпизоды встроены в каждый season-док (episodes[]); отдельной пагинации по эпизодам нет,
+     * limit=250 (документированный максимум роута) ≥ числа сезонов любого сериала → 10-страничный
+     * гейт бесплатного тарифа не задевается. Списывает 1 единицу лимита, как любой роут.
+     */
+    public function seasons(int $movieId): array
+    {
+        if ($movieId <= 0) {
+            // Пустой/некорректный movieId — ошибка вызывающего кода, а не повод дёргать /season
+            // без фильтра (вернул бы чужие сезоны и списал единицу впустую).
+            throw new \InvalidArgumentException('seasons: некорректный movieId');
+        }
+
+        $data = $this->get('/v1.4/season', [
+            'movieId' => $movieId,
+            'limit' => 250,
+        ]);
+
+        return $this->extractDocs($data);
+    }
+
     /** Поиск по названию: GET /v1.4/movie/search?query=&page=1&limit=10 — одна страница. */
     public function search(string $query): array
     {
@@ -104,6 +126,92 @@ class ApiClient
         $this->writeJsonCache($cacheFile, $values);
 
         return $values;
+    }
+
+    // ---- Кэш 1 час для редактора/пакета (§8.3 contract) ---------------------------
+    // Каталог публичный и стабилен в пределах часа — подсказки, навигатор сезонов и карточку
+    // серии для пакетного импорта кэшируем файлово (TTL из конфига), чтобы повторный заход шёл
+    // мгновенно и БЕЗ расхода лимита. Крон-обновление (Updater) эти методы НЕ использует —
+    // ему нужна свежесть, он зовёт movie()/seasons() напрямую.
+
+    /** Поиск с кэшем (живые подсказки редактора): TTL search_cache_seconds. */
+    public function searchCached(string $query): array
+    {
+        $ttl = (int) ($this->config['search_cache_seconds'] ?? 3600);
+        $file = __DIR__ . '/../data/cache_search_' . sha1(mb_strtolower(trim($query))) . '.json';
+
+        if ($ttl > 0) {
+            $cached = $this->readJsonCache($file, $ttl);
+            if ($cached !== null) {
+                return $cached;
+            }
+        }
+
+        $docs = $this->search($query);
+        if ($ttl > 0) {
+            $this->pruneCache('cache_search_', $ttl);
+            $this->writeJsonCache($file, $docs);
+        }
+
+        return $docs;
+    }
+
+    /** Сезоны/эпизоды с кэшем (навигатор редактора + пакетный импорт): TTL seasons_cache_seconds. */
+    public function seasonsCached(int $movieId): array
+    {
+        $ttl = (int) ($this->config['seasons_cache_seconds'] ?? 3600);
+        $file = __DIR__ . '/../data/cache_seasons_' . (int) $movieId . '.json';
+
+        if ($ttl > 0) {
+            $cached = $this->readJsonCache($file, $ttl);
+            if ($cached !== null) {
+                return $cached;
+            }
+        }
+
+        $docs = $this->seasons($movieId);
+        if ($ttl > 0) {
+            $this->pruneCache('cache_seasons_', $ttl);
+            $this->writeJsonCache($file, $docs);
+        }
+
+        return $docs;
+    }
+
+    /** Карточка фильма/серии с кэшем (редактор + пакетный импорт): TTL movie_cache_seconds. */
+    public function movieCached(int $kpId): array
+    {
+        $ttl = (int) ($this->config['movie_cache_seconds'] ?? 3600);
+        $file = __DIR__ . '/../data/cache_movie_' . (int) $kpId . '.json';
+
+        if ($ttl > 0) {
+            $cached = $this->readJsonCache($file, $ttl);
+            if ($cached !== null) {
+                return $cached;
+            }
+        }
+
+        $movie = $this->movie($kpId);
+        if ($ttl > 0) {
+            $this->pruneCache('cache_movie_', $ttl);
+            $this->writeJsonCache($file, $movie);
+        }
+
+        return $movie;
+    }
+
+    /**
+     * Удаляет протухшие файлы кэша указанного namespace (mtime старше ttl), чтобы data/ не рос
+     * бесконечно от разных запросов/сериалов. Best-effort, кэш некритичен — ошибки игнорируем.
+     */
+    private function pruneCache(string $prefix, int $ttl): void
+    {
+        $now = time();
+        foreach (glob(__DIR__ . '/../data/' . $prefix . '*.json') ?: [] as $file) {
+            if ($now - (int) @filemtime($file) > $ttl) {
+                @unlink($file);
+            }
+        }
     }
 
     // ---- HTTP-транспорт -----------------------------------------------------------
@@ -276,11 +384,11 @@ class ApiClient
         $status = $response['status'];
 
         if ($status === 401) {
-            throw new ApiAuthException($this->errorMessage($response, 'API-ключ недействителен или отозван'), 401);
+            throw new ApiAuthException($this->errorMessage($response, 'Ключ недействителен или отозван'), 401);
         }
         if ($status === 403) {
             throw new ApiLimitException(
-                $this->errorMessage($response, 'Суточный лимит запросов исчерпан'),
+                $this->errorMessage($response, 'Дневной лимит запросов исчерпан'),
                 403,
                 $this->extractResetAt($response)
             );

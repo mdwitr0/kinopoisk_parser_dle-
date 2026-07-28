@@ -1,5 +1,5 @@
 <?php
-// Единый standalone-бутстрап DLE для точек входа модуля (ajax.php, adminajax.php, cron.php).
+// Единый standalone-бутстрап DLE для точек входа модуля (adminajax.php, cron.php).
 // Поднимает $config, $db и функции DLE так же, как это делает index.php перед init.php,
 // но БЕЗ рендера страницы (в отличие от include init.php). plugins.class.php сам подключает
 // data/config.php + classes/mysql.php + data/dbconfig.php ($db = new db, коннект ленивый).

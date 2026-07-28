@@ -1,7 +1,7 @@
 <?php
 // Настройки модуля: API-ключ (+бесплатная проверка через /v1.5/token), маппинг полей API на
 // xfields сайта (с автопредложением при первом заходе), genre_map (жанр API → категория DLE),
-// отключённые категории, поведение обновлений (update_on/time_check/update_completed/
+// отключённые категории, поведение обновлений (time_check/update_completed/
 // poster_download), крон (секрет + пример команды). Форма POST → ConfigStore::save().
 //
 // ВАЖНО про порядок: poiskkino_config() (используется всюду через ConfigStore::current(),
@@ -19,6 +19,7 @@ use Poiskkino\Dle\ApiClient;
 use Poiskkino\Dle\ConfigStore;
 use Poiskkino\Dle\Mapper;
 use Poiskkino\Dle\TokenStatus;
+use Poiskkino\Dle\Xfields;
 
 // --- Живые справочники сайта (не завязаны на кэш poiskkino_config(), можно читать сразу). ----
 
@@ -39,14 +40,14 @@ if (!is_array($pkCategories)) {
 // --- Обработка POST (сохранение настроек ИЛИ разовая проверка ключа) — до первого чтения
 // конфига через poiskkino_config(). -----------------------------------------------------------
 
-$pkSaveNotice = null;        // ['type'=>'success'|'danger','text'=>...] — плашка результата сохранения
+$pkSaveNotice = null;        // ['type'=>'success'|'warning'|'danger','text'=>...] — плашка результата сохранения
 $pkCheckedKeyStatus = null;  // widgetData() для явно проверенного (возможно ещё не сохранённого) ключа
 $pkCheckedKeyValue = null;   // что именно проверяли — чтобы не потерять ввод пользователя в поле
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['pk_save']) || isset($_POST['pk_check_key']))) {
     // CSRF: форма мутирует конфиг либо дёргает внешний API — токен сессии обязателен.
     if (($_POST['user_hash'] ?? '') !== $dle_login_hash) {
-        msg('info', 'Ошибка', 'Неверный токен сессии — обновите страницу и попробуйте снова.', 'admin.php?mod=poiskkino&pk_page=settings');
+        msg('info', 'Ошибка', 'Страница устарела. Обновите её и повторите.', 'admin.php?mod=poiskkino&pk_page=settings');
     }
 
     if (isset($_POST['pk_check_key'])) {
@@ -85,17 +86,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['pk_save']) || isset(
             $pkGenreMap[$pkGenreName] = $pkCatId;
         }
 
-        $pkDisabledCategories = [];
-        if (isset($_POST['disabled_categories']) && is_array($_POST['disabled_categories'])) {
-            foreach ($_POST['disabled_categories'] as $pkCatIdRaw) {
-                $pkCatIdRaw = (int)$pkCatIdRaw;
-                if ($pkCatIdRaw > 0) {
-                    $pkDisabledCategories[] = $pkCatIdRaw;
-                }
-            }
-        }
-        $pkDisabledCategories = array_values(array_unique($pkDisabledCategories));
-
         // Крон-секрет: пользователь его не вводит руками — генерируем при первом сохранении
         // (пуст) либо по явному запросу «сгенерировать заново». Читаем ТЕКУЩЕЕ значение
         // напрямую из файла (не через poiskkino_config()), чтобы не прогреть кэш конфига
@@ -114,9 +104,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['pk_save']) || isset(
         $pkValues = [
             'api_key' => trim((string)($_POST['api_key'] ?? '')),
             'field_map' => $pkFieldMap,
+            // id_kp_field/id_season_field/id_episode_field (§8.5, связь постов) — СЛУЖЕБНЫЕ, из формы их не
+            // задаём: модуль сам создаёт и заполняет эти поля (дефолты poiskkino_kp_id/season/episode в
+            // config.defaults.php), «Синхронизировать связи» читает их оттуда, а навигация сезонов/серий
+            // строится из связок динамически на show.full. Отдельного блока в UI нет — те же поля уже
+            // настраиваются в маппинге выше. ConfigStore::save мёржит поверх существующего — отсутствие
+            // ключей не затирает дефолты.
             'genre_map' => $pkGenreMap,
-            'disabled_categories' => $pkDisabledCategories,
-            'update_on' => isset($_POST['update_on']),
             'update_completed' => isset($_POST['update_completed']),
             'poster_download' => isset($_POST['poster_download']),
             'time_check' => max(1, (int)($_POST['time_check'] ?? 1)),
@@ -131,9 +125,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['pk_save']) || isset(
             foreach (glob(__DIR__ . '/../data/token_status_*.json') ?: [] as $pkStaleTokenCache) {
                 @unlink($pkStaleTokenCache);
             }
-            $pkSaveNotice = ['type' => 'success', 'text' => 'Настройки сохранены.'];
+
+            // Заводим управляемые модулем доп-поля (ID-поля связи §8.5), если их ещё нет — чтобы они
+            // появились в форме новости и работала синхронизация связей; заодно чистим устаревшие поля
+            // прошлых версий (списки ссылок сезонов/серий — навигация стала динамической). Поле, заведённое
+            // владельцем вручную, не трогаем. Ошибку (напр. DLE 2026, где автосоздание недоступно) показываем
+            // честно, не тихо.
+            $pkFieldsEnsure = Xfields::ensureConfiguredFields(ConfigStore::current());
+            if (!empty($pkFieldsEnsure['created']) || !empty($pkFieldsEnsure['updated']) || !empty($pkFieldsEnsure['removed'])) {
+                // Справочник xfields изменился в этом же запросе (заведены/удалены поля и/или переписаны
+                // подписи) — обновляем снимок, иначе список маппинга ниже покажет старую подпись или уже
+                // удалённое поле (противоречило бы плашке над ним). До следующей загрузки.
+                $pkXfields = Xfields::definitions();
+                $pkXfieldLabels = [];
+                foreach ($pkXfields as $pkXfieldDef) {
+                    if (is_array($pkXfieldDef) && isset($pkXfieldDef[0]) && (string)$pkXfieldDef[0] !== '') {
+                        $pkName = (string)$pkXfieldDef[0];
+                        $pkXfieldLabels[$pkName] = isset($pkXfieldDef[1]) && $pkXfieldDef[1] !== '' ? (string)$pkXfieldDef[1] : $pkName;
+                    }
+                }
+            }
+            $pkSaveText = 'Настройки сохранены.';
+            if (!empty($pkFieldsEnsure['created'])) {
+                $pkSaveText .= ' Модуль создал доп. поля: ' . implode(', ', $pkFieldsEnsure['created']) . '.';
+            }
+            if (!empty($pkFieldsEnsure['updated'])) {
+                $pkSaveText .= ' Обновлены подписи доп. полей: ' . implode(', ', $pkFieldsEnsure['updated']) . '.';
+            }
+            if (!empty($pkFieldsEnsure['removed'])) {
+                $pkSaveText .= ' Удалены устаревшие доп. поля: ' . implode(', ', $pkFieldsEnsure['removed']) . '.';
+            }
+            if (!empty($pkFieldsEnsure['errors'])) {
+                $pkFieldErrParts = [];
+                foreach ($pkFieldsEnsure['errors'] as $pkErrField => $pkErrText) {
+                    $pkFieldErrParts[] = $pkErrField . ' (' . $pkErrText . ')';
+                }
+                $pkSaveNotice = ['type' => 'warning', 'text' => $pkSaveText
+                    . ' Но обновить доп. поля не удалось: ' . implode('; ', $pkFieldErrParts)
+                    . '. Приведите их в порядок вручную в разделе «Доп. поля» админки DLE — иначе не заработает синхронизация связей.'];
+            } else {
+                $pkSaveNotice = ['type' => 'success', 'text' => $pkSaveText];
+            }
         } else {
-            $pkSaveNotice = ['type' => 'danger', 'text' => 'Не удалось сохранить настройки — нет прав на запись в data/config.php (подробности в журнале «api»).'];
+            $pkSaveNotice = ['type' => 'danger', 'text' => 'Не удалось сохранить: нет прав на запись в файл engine/poiskkino/data/config.php. Выдайте права на запись и повторите. Подробности — на вкладке «Журнал».'];
         }
     }
 }
@@ -150,7 +184,6 @@ if (empty($pkFieldMapCurrent)) {
 }
 
 $pkGenreMapCurrent = $pkConfig['genre_map'] ?? [];
-$pkDisabledCategoriesCurrent = array_map('intval', $pkConfig['disabled_categories'] ?? []);
 
 $pkTokenWidget = $pkCheckedKeyStatus !== null
     ? $pkCheckedKeyStatus
@@ -206,7 +239,8 @@ if (!empty($pkGenreOptions)) {
     foreach ($pkGenreMapCurrent as $pkGenreName => $pkGenreCatId) {
         $pkGenreMapRows[] = ['name' => (string)$pkGenreName, 'cat_id' => (int)$pkGenreCatId, 'fixed' => false];
     }
-    for ($pkI = 0; $pkI < 5; $pkI++) {
+    $pkManualRows = max(1, (int)($pkConfig['genre_manual_rows'] ?? 5));
+    for ($pkI = 0; $pkI < $pkManualRows; $pkI++) {
         $pkGenreMapRows[] = ['name' => '', 'cat_id' => 0, 'fixed' => false];
     }
 }
@@ -230,6 +264,13 @@ ob_start();
 .pk-page-nav>li>a{display:block;padding:8px 15px;color:#333 !important;background:#fafafa !important;border:1px solid #ddd;border-bottom:0;border-radius:4px 4px 0 0;text-decoration:none;font-weight:400;line-height:20px}
 .pk-page-nav>li>a:hover,.pk-page-nav>li>a:focus{color:#23527c !important;background:#eef3f7 !important}
 .pk-page-nav>li.active>a,.pk-page-nav>li.active>a:hover{color:#23527c !important;background:#fff !important;font-weight:600;cursor:default}
+
+/* Сворачиваемые блоки настроек: заголовок кликабелен, тело прячется по классу pk-collapsed. Большие
+   таблицы (маппинг/жанры) свёрнуты по умолчанию, чтобы страница не растягивалась и было видно, что ниже. */
+#pk-settings-form .panel-heading{cursor:pointer;user-select:none;-webkit-user-select:none}
+#pk-settings-form .panel-heading .pk-caret{float:right;transition:transform .15s ease;opacity:.6}
+#pk-settings-form .panel.pk-collapsed>.panel-body{display:none}
+#pk-settings-form .panel.pk-collapsed .pk-caret{transform:rotate(-90deg)}
 </style>
 <ul class="nav nav-tabs pk-page-nav">
     <?php foreach ($pkPages as $pkPageKey => $pkPageMeta): ?>
@@ -241,36 +282,37 @@ ob_start();
     <?php endforeach; ?>
 </ul>
 
-<?php if ($pkSaveNotice !== null): ?>
-    <div class="alert alert-<?= $pkSaveNotice['type'] === 'success' ? 'success' : 'danger' ?>">
+<?php if ($pkSaveNotice !== null):
+    $pkNoticeClass = in_array($pkSaveNotice['type'], ['success', 'warning', 'danger'], true) ? $pkSaveNotice['type'] : 'info'; ?>
+    <div class="alert alert-<?= $pkNoticeClass ?>">
         <?= htmlspecialchars($pkSaveNotice['text'], ENT_QUOTES) ?>
     </div>
 <?php endif; ?>
 
-<form action="?mod=poiskkino&amp;pk_page=settings" method="post">
+<form id="pk-settings-form" action="?mod=poiskkino&amp;pk_page=settings" method="post">
     <input type="hidden" name="user_hash" value="<?= htmlspecialchars($dle_login_hash, ENT_QUOTES) ?>">
 
     <div class="panel panel-default">
-        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-key"></i> API-ключ</h3></div>
+        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-key"></i> Ключ доступа</h3></div>
         <div class="panel-body">
             <div class="form-group">
                 <label>Ключ ПоискКино</label>
                 <input type="password" class="form-control" name="api_key" value="<?= htmlspecialchars($pkApiKeyFieldValue, ENT_QUOTES) ?>" autocomplete="off">
-                <p class="help-block">Берётся в личном кабинете ПоискКино. Пустой ключ — модуль честно откажет в работе, молча ничего не подставляет.</p>
+                <p class="help-block">Скопируйте ключ из личного кабинета ПоискКино. Без ключа модуль не заполняет и не обновляет посты.</p>
             </div>
             <button type="submit" name="pk_check_key" value="1" class="btn btn-default"><i class="fa fa-refresh"></i> Проверить</button>
             <a class="btn btn-default" href="<?= htmlspecialchars($pkConfig['get_key_url'] ?? $pkConfig['dashboard_url'] ?? '', ENT_QUOTES) ?>" target="_blank" rel="noopener">
                 <i class="fa fa-external-link"></i> Получить / продлить ключ
             </a>
             <?php if ($pkCheckedKeyStatus !== null): ?>
-                <p class="help-block">Показан статус для ключа, введённого выше, — он ещё не сохранён.</p>
+                <p class="help-block">Проверен ключ из поля выше. Чтобы он заработал, нажмите «Сохранить настройки».</p>
             <?php endif; ?>
             <div class="alert <?= $pkTokenCalloutClass ?>" style="margin-top:15px;">
                 <?= htmlspecialchars($pkTokenWidget['message'], ENT_QUOTES) ?>
                 <?php if (!empty($pkTokenWidget['unlimited'])): ?>
-                    <br>Остаток: Безлимит
+                    <br>Запросов: без ограничений
                 <?php elseif ($pkTokenWidget['ok']): ?>
-                    <br>Остаток: <?= (int)$pkTokenWidget['remaining'] ?> из <?= (int)$pkTokenWidget['limit'] ?>
+                    <br>Осталось запросов: <?= (int)$pkTokenWidget['remaining'] ?> из <?= (int)$pkTokenWidget['limit'] ?>
                     <?php if ($pkTokenWidget['reset_human'] !== ''): ?>, сброс в <?= htmlspecialchars($pkTokenWidget['reset_human'], ENT_QUOTES) ?><?php endif; ?>
                 <?php endif; ?>
             </div>
@@ -278,13 +320,14 @@ ob_start();
     </div>
 
     <div class="panel panel-default">
-        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-random"></i> Маппинг полей</h3></div>
+        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-random"></i> Данные ПоискКино → доп. поля сайта</h3></div>
         <div class="panel-body table-responsive">
+            <p class="help-block">Выберите, в какое доп. поле сайта класть каждое значение. Что не выбрано — модуль не заполняет.</p>
             <table class="table table-bordered">
                 <thead>
                     <tr>
-                        <th>Поле API</th>
-                        <th>Куда записывать (xfield сайта)</th>
+                        <th>Данные ПоискКино</th>
+                        <th>Доп. поле сайта</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -292,9 +335,6 @@ ob_start();
                         <tr>
                             <td>
                                 <?= htmlspecialchars($pkApiLabel, ENT_QUOTES) ?>
-                                <?php if ($pkApiKey === 'id'): ?>
-                                    <span class="label label-danger">обязателен для обновлений</span>
-                                <?php endif; ?>
                             </td>
                             <td>
                                 <select name="field_map[<?= htmlspecialchars($pkApiKey, ENT_QUOTES) ?>]" class="form-control">
@@ -311,7 +351,7 @@ ob_start();
                 </tbody>
             </table>
             <?php if (empty($pkXfieldLabels)): ?>
-                <div class="alert alert-warning">На сайте не найдено ни одного xfield — заполнять маппинг не во что.</div>
+                <div class="alert alert-warning">На сайте нет доп. полей. Создайте их в разделе «Доп. поля» админки DLE — тогда сюда будет что записывать.</div>
             <?php endif; ?>
         </div>
     </div>
@@ -320,16 +360,15 @@ ob_start();
         <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-th-large"></i> Жанры → категории</h3></div>
         <div class="panel-body table-responsive">
             <?php if ($pkGenreListError !== null): ?>
-                <div class="alert alert-warning">Не удалось загрузить список жанров из API (<?= htmlspecialchars($pkGenreListError, ENT_QUOTES) ?>). Впишите название жанра вручную — как оно приходит из API (например «драма»).</div>
-                <p class="help-block">Пустые строки при сохранении игнорируются.</p>
+                <div class="alert alert-warning">Не удалось загрузить список жанров (<?= htmlspecialchars($pkGenreListError, ENT_QUOTES) ?>). Впишите жанр вручную — так, как он пишется на Кинопоиске, например «драма».</div>
             <?php else: ?>
-                <p class="help-block">Все жанры из справочника API (обновляется раз в сутки). Назначьте категорию нужным жанрам — жанры без категории не сохраняются.</p>
+                <p class="help-block">Выберите категорию для нужных жанров — модуль положит фильм или сериал в неё. Жанры без категории просто не используются.</p>
             <?php endif; ?>
             <table class="table table-bordered">
                 <thead>
                     <tr>
-                        <th>Жанр (API)</th>
-                        <th>Категория DLE</th>
+                        <th>Жанр</th>
+                        <th>Категория сайта</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -361,62 +400,100 @@ ob_start();
     </div>
 
     <div class="panel panel-default">
-        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-sliders"></i> Поведение</h3></div>
+        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-sliders"></i> Обновление данных</h3></div>
         <div class="panel-body">
             <div class="checkbox">
-                <label><input type="checkbox" name="update_on" <?= !empty($pkConfig['update_on']) ? 'checked' : '' ?>> Ленивое обновление данных при просмотре новости</label>
+                <label><input type="checkbox" name="update_completed" <?= !empty($pkConfig['update_completed']) ? 'checked' : '' ?>> Обновлять и завершённые сериалы (по умолчанию пропускаются)</label>
             </div>
             <div class="checkbox">
-                <label><input type="checkbox" name="update_completed" <?= !empty($pkConfig['update_completed']) ? 'checked' : '' ?>> Обновлять завершённые сериалы</label>
-            </div>
-            <div class="checkbox">
-                <label><input type="checkbox" name="poster_download" <?= !empty($pkConfig['poster_download']) ? 'checked' : '' ?>> Скачивать постер локально в uploads</label>
+                <label><input type="checkbox" name="poster_download" <?= !empty($pkConfig['poster_download']) ? 'checked' : '' ?>> Сохранять постеры на свой сайт (папка uploads)</label>
             </div>
 
             <div class="form-group" style="margin-top:15px;">
-                <label>Минимальный интервал между проверками поста, часов</label>
+                <label>Как часто проверять один пост, часов</label>
                 <input type="number" min="1" class="form-control" style="max-width:150px;" name="time_check" value="<?= (int)($pkConfig['time_check'] ?? 1) ?>">
-            </div>
-
-            <div class="form-group">
-                <label>Отключённые категории (модуль не трогает посты в них)</label>
-                <select name="disabled_categories[]" class="form-control" multiple size="6">
-                    <?php foreach ($pkCategories as $pkCatRow): ?>
-                        <option value="<?= (int)$pkCatRow['id'] ?>" <?= in_array((int)$pkCatRow['id'], $pkDisabledCategoriesCurrent, true) ? 'selected' : '' ?>>
-                            <?= htmlspecialchars($pkCatRow['name'], ENT_QUOTES) ?> (ID <?= (int)$pkCatRow['id'] ?>)
-                        </option>
-                    <?php endforeach; ?>
-                </select>
+                <p class="help-block">Чем чаще, тем больше расход запросов. По умолчанию 24.</p>
             </div>
         </div>
     </div>
 
     <div class="panel panel-default">
-        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-clock-o"></i> Крон</h3></div>
+        <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-clock-o"></i> Обновление по расписанию</h3></div>
         <div class="panel-body">
             <div class="form-group">
-                <label>Секрет крона</label>
+                <label>Секрет запуска</label>
                 <input type="text" class="form-control" style="max-width:500px;" value="<?= htmlspecialchars((string)($pkConfig['cron_secret'] ?? ''), ENT_QUOTES) ?>" readonly>
                 <?php if (empty($pkConfig['cron_secret'])): ?>
-                    <p class="help-block">Секрет пуст — будет сгенерирован автоматически при сохранении настроек.</p>
+                    <p class="help-block">Нажмите «Сохранить настройки» — модуль создаст секрет сам, и здесь появится готовая команда.</p>
+                <?php else: ?>
+                    <p class="help-block">Он уже вставлен в команду ниже. Никому не показывайте.</p>
                 <?php endif; ?>
             </div>
             <div class="checkbox">
-                <label><input type="checkbox" name="cron_regenerate"> Сгенерировать новый секрет (текущий перестанет работать)</label>
+                <label><input type="checkbox" name="cron_regenerate"> Создать новый секрет (старая команда перестанет работать — замените её в задании cron)</label>
             </div>
             <div class="form-group" style="margin-top:15px;">
-                <label>Постов за один прогон крона</label>
+                <label>Сколько постов обновлять за один запуск</label>
                 <input type="number" min="1" class="form-control" style="max-width:150px;" name="cron_batch" value="<?= (int)($pkConfig['cron_batch'] ?? 1) ?>">
+                <p class="help-block">По умолчанию 50.</p>
             </div>
             <?php if (!empty($pkConfig['cron_secret'])): ?>
-                <label>Команда для внешнего планировщика</label>
+                <label>Команда для планировщика (cron) на хостинге</label>
                 <pre>curl -X POST -d "secret=<?= htmlspecialchars((string)$pkConfig['cron_secret'], ENT_QUOTES) ?>" <?= htmlspecialchars(rtrim((string)($config['http_home_url'] ?? ''), '/'), ENT_QUOTES) ?>/engine/ajax/poiskkino_cron.php</pre>
+                <p class="help-block">Добавьте её в cron на сервере (через crontab или раздел «Cron» в панели управления хостингом).</p>
             <?php endif; ?>
         </div>
     </div>
 
     <button type="submit" name="pk_save" value="1" class="btn btn-primary btn-lg"><i class="fa fa-floppy-o"></i> Сохранить настройки</button>
 </form>
+<script>
+(function () {
+    "use strict";
+    // Сворачиваемые блоки настроек. Заголовок панели переключает её тело; состояние (открыт/свёрнут)
+    // на каждый блок запоминается в localStorage по тексту заголовка. Большие таблицы свёрнуты по
+    // умолчанию, чтобы страница не растягивалась и было видно нижние блоки. Ставим форму в submit
+    // без разворачивания — скрытые чекбоксы/инпуты внутри свёрнутых панелей всё равно отправляются.
+    var form = document.getElementById("pk-settings-form");
+    if (!form) { return; }
+    var STORE = "pk_settings_panels_v1";
+    var DEFAULT_COLLAPSED = ["Данные ПоискКино → доп. поля сайта", "Жанры → категории"];
+
+    function loadState() {
+        try { return JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch (e) { return {}; }
+    }
+    function saveState(s) {
+        try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) { /* приватный режим — просто без памяти */ }
+    }
+
+    var state = loadState();
+    var panels = form.querySelectorAll(".panel.panel-default");
+
+    Array.prototype.forEach.call(panels, function (panel) {
+        var heading = panel.querySelector(".panel-heading");
+        if (!heading) { return; }
+        var key = (heading.textContent || "").replace(/\s+/g, " ").trim();
+        if (!key) { return; }
+
+        // Каретка-индикатор.
+        var caret = document.createElement("i");
+        caret.className = "fa fa-chevron-down pk-caret";
+        heading.appendChild(caret);
+
+        // Начальное состояние: память → иначе дефолт для крупных таблиц → иначе открыт.
+        var collapsed = Object.prototype.hasOwnProperty.call(state, key)
+            ? !!state[key]
+            : DEFAULT_COLLAPSED.indexOf(key) !== -1;
+        panel.classList.toggle("pk-collapsed", collapsed);
+
+        heading.addEventListener("click", function () {
+            var nowCollapsed = panel.classList.toggle("pk-collapsed");
+            state[key] = nowCollapsed;
+            saveState(state);
+        });
+    });
+})();
+</script>
 <?php
 $pkContent = ob_get_clean();
 

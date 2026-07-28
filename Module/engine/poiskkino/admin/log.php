@@ -33,13 +33,21 @@ function poiskkino_h($value): string
 }
 
 $poiskkinoLogChannels = ['update', 'import', 'cron', 'selfupdate', 'api'];
+// Человеческие подписи каналов для UI; в ссылках и имени файла остаётся технический слаг.
+$poiskkinoChannelLabels = [
+    'update' => 'Обновления',
+    'import' => 'Импорт',
+    'cron' => 'Расписание',
+    'selfupdate' => 'Обновление модуля',
+    'api' => 'Запросы к ПоискКино',
+];
 $poiskkinoChannel = in_array($_GET['ch'] ?? '', $poiskkinoLogChannels, true) ? $_GET['ch'] : 'update';
 
 // Очистка журнала — обрабатываем ДО какого-либо вывода: msg() сам рендерит страницу (echoheader/
 // echofooter) и завершает выполнение (die), поэтому вызывать его после echoheader() нельзя.
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['pk_do'] ?? '') === 'clear_log') {
     if (($_POST['user_hash'] ?? '') !== $dle_login_hash) {
-        die('Неверный токен сессии');
+        die('Страница устарела. Обновите её и повторите.');
     }
 
     $clearChannel = in_array($_POST['channel'] ?? '', $poiskkinoLogChannels, true) ? $_POST['channel'] : $poiskkinoChannel;
@@ -47,7 +55,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['pk_do'] ?? '') ===
     msg(
         'success',
         'ПоискКино — журнал',
-        'Журнал канала «' . poiskkino_h($clearChannel) . '» очищен.',
+        'Журнал «' . poiskkino_h($poiskkinoChannelLabels[$clearChannel] ?? $clearChannel) . '» очищен.',
         '?mod=poiskkino&pk_page=log&ch=' . $clearChannel
     );
 }
@@ -75,13 +83,13 @@ ob_start();
 
 <div class="panel panel-default">
     <div class="panel-heading">
-        <h3 class="panel-title">Журнал: <?= poiskkino_h($poiskkinoChannel) ?></h3>
+        <h3 class="panel-title">Журнал: <?= poiskkino_h($poiskkinoChannelLabels[$poiskkinoChannel] ?? $poiskkinoChannel) ?></h3>
     </div>
     <div class="panel-body">
         <ul class="nav nav-pills pk-log-channels">
             <?php foreach ($poiskkinoLogChannels as $ch) : ?>
             <li class="<?= $ch === $poiskkinoChannel ? 'active' : '' ?>">
-                <a href="?mod=poiskkino&amp;pk_page=log&amp;ch=<?= $ch ?>"><?= poiskkino_h($ch) ?></a>
+                <a href="?mod=poiskkino&amp;pk_page=log&amp;ch=<?= $ch ?>"><?= poiskkino_h($poiskkinoChannelLabels[$ch] ?? $ch) ?></a>
             </li>
             <?php endforeach; ?>
         </ul>
@@ -94,7 +102,7 @@ ob_start();
 
         <div class="pk-log-actions">
             <form method="post" action="?mod=poiskkino&amp;pk_page=log&amp;ch=<?= $poiskkinoChannel ?>"
-                  class="pk-inline-form" onsubmit="return confirm('Очистить журнал «<?= poiskkino_h($poiskkinoChannel) ?>»?');">
+                  class="pk-inline-form" onsubmit="return confirm('Очистить журнал «<?= poiskkino_h($poiskkinoChannelLabels[$poiskkinoChannel] ?? $poiskkinoChannel) ?>»?');">
                 <input type="hidden" name="pk_do" value="clear_log">
                 <input type="hidden" name="channel" value="<?= poiskkino_h($poiskkinoChannel) ?>">
                 <input type="hidden" name="user_hash" value="<?= poiskkino_h($dle_login_hash) ?>">

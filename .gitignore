@@ -1,7 +1,16 @@
 .dle-test/
+# Внутренние инструкции агента — внутренние пути (etna/CVH) и ссылки на приватные доки,
+# в публичный репозиторий не коммитим.
+CLAUDE.md
+# Локальный стенд на копии реального стороннего сайта — имя чужого сайта + активационный
+# ключ DLE, в публичный репозиторий не коммитим (данные копии — в .dle-test/, тоже ignored).
+docker-test/realsite.yml
+docker-test/REALSITE.md
 *.zip
 *.zip.hash
 update-v*.json
 Module/engine/poiskkino/log/*.txt
 Module/engine/poiskkino/data/config.php
 Module/engine/poiskkino/data/update_state.json
+Module/engine/poiskkino/data/cache_*.json
+Module/engine/poiskkino/data/xfields.lock

@@ -31,7 +31,7 @@ $action = (string) ($_REQUEST['action'] ?? '');
 // тоже под CSRF: иначе GET-ссылка admin.php?...&action=fill&kp_id=N от залогиненного админа
 // (top-level переход переживает SameSite=Lax) молча жгла бы квоту чужими руками. Легитимный
 // фронт (inc/js/poiskkino.js) уже шлёт user_hash для всех этих действий.
-$csrfRequired = ['import_step', 'selfupdate_run', 'search', 'fill'];
+$csrfRequired = ['import_step', 'import_series_step', 'sync_links', 'selfupdate_run', 'search', 'fill', 'seasons'];
 if (in_array($action, $csrfRequired, true)) {
     if (($_REQUEST['user_hash'] ?? '') !== $dle_login_hash) {
         http_response_code(403);
@@ -140,7 +140,8 @@ switch ($action) {
                 pkAjaxRespond(['ok' => false, 'error' => 'bad_request', 'message' => 'Пустой поисковый запрос'], 400);
             }
 
-            $docs = (new \Poiskkino\Dle\ApiClient())->search($q);
+            // Кэш 1ч: подсказки поиска дёргаются на каждый ввод — не жжём квоту на повтор одного запроса.
+            $docs = (new \Poiskkino\Dle\ApiClient())->searchCached($q);
 
             $results = [];
             foreach ($docs as $doc) {
@@ -153,6 +154,9 @@ switch ($action) {
                     'type' => $doc['type'] ?? null,
                     'rating_kp' => $doc['rating']['kp'] ?? null,
                     'poster' => $poster['previewUrl'] ?? ($poster['url'] ?? null),
+                    // Сериал → клик по результату открывает навигатор сезонов/серий (инфо о сериале
+                    // или инфо о серии), а не заполняет пост сразу. Фильм → заполняется как есть.
+                    'is_series' => (bool) ($doc['isSeries'] ?? false),
                 ];
             }
 
@@ -169,7 +173,7 @@ switch ($action) {
                 pkAjaxRespond(['ok' => false, 'error' => 'bad_request', 'message' => 'Не указан или некорректен kp_id'], 400);
             }
 
-            $movie = (new \Poiskkino\Dle\ApiClient())->movie($kpId);
+            $movie = (new \Poiskkino\Dle\ApiClient())->movieCached($kpId);
             $changes = (new \Poiskkino\Dle\Mapper())->applyToPost($movie, []);
 
             pkAjaxRespond(['ok' => true, 'fill' => [
@@ -178,7 +182,31 @@ switch ($action) {
                 'full_story' => $changes['full_story'],
                 'xfields' => $changes['xfields'],
                 'categories' => $changes['categories'],
-            ]]);
+            // is_series — сигнал клиенту открыть навигатор сезонов/серий («Заполнить информацию о
+            // сериале» + клик по серии), работает и для ввода по числовому id, и для выбора из поиска.
+            ], 'is_series' => (bool) $changes['is_series']]);
+        } catch (Throwable $e) {
+            pkAjaxRespondException($e, $pkConfig);
+        }
+        break;
+
+    case 'seasons':
+        // Навигатор сезонов/эпизодов редактора (§8.1 contract). Карточка серии + все сезоны с
+        // эпизодами — обе из кэша 1ч (реальные запросы к API только на холодном кэше). Эпизоды
+        // несут готовый fill = мердж серия+эпизод; сезон — только навигация. Выбор узла применяется
+        // клиентом из дерева, без новых запросов. Открывается по клику на сериал в подсказках.
+        try {
+            $kpId = (int) ($_REQUEST['kp_id'] ?? 0);
+            if ($kpId <= 0) {
+                pkAjaxRespond(['ok' => false, 'error' => 'bad_request', 'message' => 'Не указан или некорректен kp_id'], 400);
+            }
+
+            $api = new \Poiskkino\Dle\ApiClient();
+            $movie = $api->movieCached($kpId);
+            $docs = $api->seasonsCached($kpId);
+            $seasons = (new \Poiskkino\Dle\Mapper())->seasonsTree($movie, $docs);
+
+            pkAjaxRespond(['ok' => true, 'seasons' => $seasons]);
         } catch (Throwable $e) {
             pkAjaxRespondException($e, $pkConfig);
         }
@@ -205,6 +233,51 @@ switch ($action) {
 
             $result = $import->step($state);
             pkAjaxRespond(['ok' => true, 'state' => $result]);
+        } catch (Throwable $e) {
+            pkAjaxRespondException($e, $pkConfig);
+        }
+        break;
+
+    case 'import_series_step':
+        // Пакетный импорт сериала: три уровня постов (сериал + сезоны + эпизоды); связь уровней несут
+        // якоря постов + таблица связей, навигация строится динамически на show.full (§8.2 contract).
+        // Шаг = один сезон. Первый шаг задаёт series_id, далее переносится весь state (season_cursor/
+        // seasons_total/created/updated/failed). Как и обычный импорт — цикл шагов в браузере со стопом
+        // на лимите и «Продолжить».
+        try {
+            $import = new \Poiskkino\Dle\Import();
+
+            $rawState = (string) ($_REQUEST['state'] ?? '');
+            if ($rawState !== '') {
+                $state = json_decode($rawState, true);
+                if (!is_array($state)) {
+                    pkAjaxRespond(['ok' => false, 'error' => 'bad_request', 'message' => 'Некорректный state импорта'], 400);
+                }
+            } else {
+                $seriesId = (int) ($_REQUEST['series_id'] ?? 0);
+                if ($seriesId <= 0) {
+                    pkAjaxRespond(['ok' => false, 'error' => 'bad_request', 'message' => 'Не указан ID сериала'], 400);
+                }
+                $state = ['series_id' => $seriesId];
+            }
+
+            $result = $import->importSeriesStep($state);
+            pkAjaxRespond(['ok' => true, 'state' => $result]);
+        } catch (Throwable $e) {
+            pkAjaxRespondException($e, $pkConfig);
+        }
+        break;
+
+    case 'sync_links':
+        // Пересборка связей сериала из ID-полей постов (§8.5 contract). БЕЗ запросов к API — только
+        // скан _post по ID-полям и пересборка связок _poiskkino_news + навигации. Разовое действие
+        // (не цикл шагов): один вызов проходит весь каталог. Пустое ID-поле KP → честный отказ.
+        try {
+            $report = (new \Poiskkino\Dle\LinkSync())->run();
+            if (empty($report['ok'])) {
+                pkAjaxRespond(['ok' => false, 'error' => 'bad_config', 'message' => (string) ($report['error'] ?? 'Синхронизация невозможна')], 400);
+            }
+            pkAjaxRespond(['ok' => true, 'report' => $report]);
         } catch (Throwable $e) {
             pkAjaxRespondException($e, $pkConfig);
         }

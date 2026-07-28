@@ -32,22 +32,22 @@ class TokenStatus
         $config = $this->config;
 
         if (empty($config['api_key'])) {
-            return $this->state('nokey', false, 0, 0, 0, null, 'API-ключ не задан — заполните его в настройках модуля.', $config);
+            return $this->state('nokey', false, 0, 0, 0, null, 'Ключ не задан — заполните его в настройках модуля.', $config);
         }
 
         try {
             $info = $this->api->tokenInfoCached($forceFresh);
         } catch (ApiAuthException $e) {
-            return $this->state('dead', false, 0, 0, 0, null, 'Ключ не работает — проверьте API-ключ в настройках.', $config);
+            return $this->state('dead', false, 0, 0, 0, null, 'Ключ не работает — проверьте его в настройках модуля.', $config);
         } catch (ApiLimitException $e) {
             $resetAt = $e->resetAt();
 
-            return $this->state('bad', false, 0, 0, 0, $resetAt, 'Суточный лимит исчерпан' . $this->resetSuffix($resetAt) . '.', $config);
+            return $this->state('bad', false, 0, 0, 0, $resetAt, 'Дневной лимит запросов исчерпан' . $this->resetSuffix($resetAt) . '.', $config);
         } catch (ApiTransportException $e) {
-            return $this->state('error', false, 0, 0, 0, null, 'Не удалось получить статус ключа — сеть или сервер API недоступны.', $config);
+            return $this->state('error', false, 0, 0, 0, null, 'Не удалось проверить ключ — нет связи с ПоискКино.', $config);
         } catch (\Throwable $e) {
             // Виджет по контракту никогда не бросает — непредвиденную ошибку тоже превращаем в состояние.
-            return $this->state('error', false, 0, 0, 0, null, 'Не удалось получить статус ключа.', $config);
+            return $this->state('error', false, 0, 0, 0, null, 'Не удалось проверить ключ — нет связи с ПоискКино.', $config);
         }
 
         $limit = (int) ($info['requestsLimit'] ?? 0);

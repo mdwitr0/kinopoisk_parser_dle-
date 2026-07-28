@@ -17,12 +17,77 @@ class LinkTable
         return $row ?: null;
     }
 
-    /** Связка по kp_id — дедуп при импорте (первая по id, если дублей быть не должно). */
+    /**
+     * Всё дерево одного сериала (по kp_id) с заголовками постов — источник ДИНАМИЧЕСКОЙ навигации
+     * (Nav::render на show.full): один индексированный запрос отдаёт сериал + все сезоны + все серии,
+     * навигация строится на лету, хранимых полей-списков нет. INNER JOIN к _post отсекает удалённые
+     * посты (мёртвых ссылок в навигации не будет). Порядок — пре-обход дерева: сериал (season_num
+     * NULL) → по каждому сезону сначала пост-сезон (episode_num NULL), затем его серии по возрастанию.
+     */
+    public function allByKpId(int $kpId): array
+    {
+        global $db;
+
+        $rows = $db->super_query(
+            'SELECT n.news_id, n.is_series, n.season_num, n.episode_num, p.title'
+            . ' FROM ' . PREFIX . '_poiskkino_news n'
+            . ' INNER JOIN ' . PREFIX . '_post p ON p.id = n.news_id'
+            . ' WHERE n.kp_id = ' . (int)$kpId
+            . ' ORDER BY (n.season_num IS NULL) DESC, n.season_num ASC, (n.episode_num IS NULL) DESC, n.episode_num ASC',
+            true
+        );
+
+        return is_array($rows) ? $rows : [];
+    }
+
+    /**
+     * Связка по kp_id уровня фильма/серии — дедуп при обычном импорте (первая по id). Строки
+     * постов-эпизодов (season_num IS NOT NULL) исключаем: у них тот же kp_id (id сериала), но это
+     * отдельные посты — их находит только byEpisode(). Иначе импорт сериала одним постом или
+     * обновление кроном зацепило бы случайную строку эпизода.
+     */
     public function byKpId(int $kpId): ?array
     {
         global $db;
 
-        $row = $db->super_query('SELECT * FROM ' . PREFIX . '_poiskkino_news WHERE kp_id = ' . (int)$kpId . ' ORDER BY id ASC LIMIT 1');
+        $row = $db->super_query('SELECT * FROM ' . PREFIX . '_poiskkino_news WHERE kp_id = ' . (int)$kpId
+            . ' AND season_num IS NULL ORDER BY id ASC LIMIT 1');
+
+        return $row ?: null;
+    }
+
+    /**
+     * Связка поста-эпизода по (kp_id сериала, номер сезона, номер серии) — дедуп пакетного
+     * импорта сериала: повторный прогон обновляет тот же пост, а не плодит дубли. Возвращает
+     * первую по id (дублей быть не должно; при аномалии берём старейшую).
+     */
+    public function byEpisode(int $kpId, int $seasonNum, int $episodeNum): ?array
+    {
+        global $db;
+
+        $row = $db->super_query('SELECT * FROM ' . PREFIX . '_poiskkino_news'
+            . ' WHERE kp_id = ' . (int)$kpId
+            . ' AND season_num = ' . (int)$seasonNum
+            . ' AND episode_num = ' . (int)$episodeNum
+            . ' ORDER BY id ASC LIMIT 1');
+
+        return $row ?: null;
+    }
+
+    /**
+     * Связка поста-СЕЗОНА по (kp_id сериала, номер сезона) — дедуп пакетного импорта сериала.
+     * Пост-сезон = `season_num`=S И `episode_num` IS NULL (эпизод-посты того же сезона имеют
+     * episode_num заданным и сюда не попадают; пост-сериал имеет season_num NULL и тоже мимо).
+     */
+    public function bySeason(int $kpId, int $seasonNum): ?array
+    {
+        global $db;
+
+        $row = $db->super_query('SELECT * FROM ' . PREFIX . '_poiskkino_news'
+            . ' WHERE kp_id = ' . (int)$kpId
+            . ' AND season_num = ' . (int)$seasonNum
+            . ' AND episode_num IS NULL'
+            . ' ORDER BY id ASC LIMIT 1');
 
         return $row ?: null;
     }
@@ -44,14 +109,23 @@ class LinkTable
         $completed = !empty($state['completed']) ? 1 : 0;
         $lastCheckAt = (int)($state['last_check_at'] ?? 0);
         $failCount = (int)($state['fail_count'] ?? 0);
+        // season_num/episode_num — только у постов-эпизодов пакетного импорта. NULL = пост
+        // фильма/серии (обычный импорт/заполнение): по нему работают byKpId и обновление кроном.
+        $seasonNum = array_key_exists('season_num', $state) && $state['season_num'] !== null
+            ? (string)(int)$state['season_num'] : 'NULL';
+        $episodeNum = array_key_exists('episode_num', $state) && $state['episode_num'] !== null
+            ? (string)(int)$state['episode_num'] : 'NULL';
 
         $sql = 'INSERT INTO ' . PREFIX . '_poiskkino_news
-            (news_id, kp_id, is_series, status, seasons_json, completed, last_check_at, fail_count, created_at, updated_at)
-            VALUES (' . (int)$newsId . ', ' . (int)$kpId . ', ' . $isSeries . ', ' . $status . ', ' . $seasonsJson . ', '
+            (news_id, kp_id, is_series, season_num, episode_num, status, seasons_json, completed, last_check_at, fail_count, created_at, updated_at)
+            VALUES (' . (int)$newsId . ', ' . (int)$kpId . ', ' . $isSeries . ', ' . $seasonNum . ', ' . $episodeNum . ', '
+            . $status . ', ' . $seasonsJson . ', '
             . $completed . ', ' . $lastCheckAt . ', ' . $failCount . ', ' . $now . ', ' . $now . ')
             ON DUPLICATE KEY UPDATE
                 kp_id = VALUES(kp_id),
                 is_series = VALUES(is_series),
+                season_num = VALUES(season_num),
+                episode_num = VALUES(episode_num),
                 status = VALUES(status),
                 seasons_json = VALUES(seasons_json),
                 completed = VALUES(completed),
@@ -60,6 +134,34 @@ class LinkTable
                 updated_at = VALUES(updated_at)';
 
         $db->query($sql);
+    }
+
+    /**
+     * Пересборка СТРУКТУРНЫХ полей существующей связки синхронизацией (§8.5): kp_id/is_series/
+     * season_num/episode_num (+ completed, только если передан не-null). Поля ТРЕКИНГА
+     * (last_check_at/status/seasons_json/fail_count) НЕ трогаем — их владелец крон-Updater
+     * (claimForCheck/markChecked). Это устраняет гонку read-modify-write: синк не перезаписывает
+     * значения, которые параллельный просмотр поста мог только что обновить (иначе откат last_check_at
+     * заново открыл бы TTL-гейт и множил платные запросы). completed для поста-СЕРИАЛА передаётся null
+     * (динамический флаг Updater'а «сериал завершён, не проверять» — синк его сохраняет); для
+     * поста-сезона/серии — true (статичный уровень, синк вправе починить).
+     */
+    public function relinkStructure(int $newsId, int $kpId, bool $isSeries, ?int $seasonNum, ?int $episodeNum, ?bool $completed): void
+    {
+        global $db;
+
+        $sets = [
+            'kp_id = ' . (int)$kpId,
+            'is_series = ' . ($isSeries ? 1 : 0),
+            'season_num = ' . ($seasonNum === null ? 'NULL' : (int)$seasonNum),
+            'episode_num = ' . ($episodeNum === null ? 'NULL' : (int)$episodeNum),
+        ];
+        if ($completed !== null) {
+            $sets[] = 'completed = ' . ($completed ? 1 : 0);
+        }
+        $sets[] = 'updated_at = ' . time();
+
+        $db->query('UPDATE ' . PREFIX . '_poiskkino_news SET ' . implode(', ', $sets) . ' WHERE news_id = ' . (int)$newsId);
     }
 
     /**
@@ -102,14 +204,14 @@ class LinkTable
     /**
      * Атомарный клейм поста под проверку: единым UPDATE и проверяем зрелость по TTL
      * (last_check_at < now - time_check), и сразу пишем last_check_at. Возвращает true только
-     * тому процессу, чей UPDATE реально изменил строку (get_affected_rows() === 1). При
-     * параллельных просмотрах ОДНОГО news_id через публичный ajax.php (без аутентификации/
-     * rate-limit) клейм выигрывает ровно один процесс — остальные видят 0 изменённых строк и
-     * в API НЕ идут. Это закрывает TOCTOU-гонку прежнего read-then-write (SELECT last_check_at
-     * → отдельный безусловный UPDATE): без атомарности N одновременных запросов читали один и
-     * тот же устаревший last_check_at, все проходили гейт и множили запросы к платному API.
-     * completed/fail_count в WHERE — та же защита от гонок со сменой этих полей. Порог строгий
-     * (<), чтобы точно совпасть с гейтом «созрел iff now-last_check_at > time_check».
+     * тому процессу, чей UPDATE реально изменил строку (get_affected_rows() === 1). Крон
+     * запускается по расписанию хостинга; при слишком частом расписании прогоны могут
+     * наложиться. Клейм гарантирует, что созревший пост обновит ровно один прогон — остальные
+     * видят 0 изменённых строк и в API НЕ идут, не умножая расход платной квоты (TOCTOU-гонка
+     * прежнего read-then-write: без атомарности наложившиеся прогоны читали один устаревший
+     * last_check_at и оба шли в API). completed/fail_count в WHERE — та же защита от гонок со
+     * сменой этих полей. Порог строгий (<), чтобы совпасть с гейтом «зрелости iff
+     * now-last_check_at > time_check».
      */
     public function claimForCheck(int $newsId, int $now, int $timeCheckSeconds, int $maxFail): bool
     {

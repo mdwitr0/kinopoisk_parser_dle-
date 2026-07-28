@@ -1,11 +1,11 @@
 <?php
-// Обновление данных поста (ленивый чекер и крон): гейты по цене ДО похода в API, по порядку —
-// модуль включён → пост в таблице связок → не completed → fail_count < max_fail_count (не на
-// паузе) → TTL time_check истёк; last_check_at пишется до запроса (защита от шторма). Сериалы:
-// сравнение seasonsInfo (максимум по number/episodesCount) и status со снапшотом; status=completed
-// → completed=1 (если update_completed выкл). fail_count: не-лимитные провалы подряд копятся,
-// по достижении max_fail_count пост ставится на паузу (см. гейт выше) до ручного сброса
-// (повторный импорт); 403 (лимит) и 401 (ключ) fail_count не увеличивают — это не вина поста.
+// Обновление данных поста кроном: гейты по цене ДО похода в API, по порядку — пост в таблице
+// связок → не completed → fail_count < max_fail_count (не на паузе) → TTL time_check истёк
+// (last_check_at пишется до запроса — защита от наложения крон-прогонов). Сериалы: сравнение
+// seasonsInfo (максимум по number/episodesCount) и status со снапшотом; status=completed →
+// completed=1 (если update_completed выкл). fail_count: не-лимитные провалы подряд копятся, по
+// достижении max_fail_count пост ставится на паузу (см. гейт выше) до ручного сброса (повторный
+// импорт); 403 (лимит) и 401 (ключ) fail_count не увеличивают — это не вина поста.
 
 namespace Poiskkino\Dle;
 
@@ -39,16 +39,12 @@ class Updater
         $this->logger = new Logger('update');
     }
 
-    /** Проверка и обновление одного поста по news_id (путь ленивого чекера). */
+    /** Проверка и обновление одного поста по news_id (вызывается крон-прогоном). */
     public function checkNews(int $newsId): array
     {
         $config = \poiskkino_config();
 
         // Гейты по цене — все дешёвые (конфиг/таблица связок), до похода в API.
-        if (empty($config['update_on'])) {
-            return ['action' => 'skipped', 'reason' => 'update_off'];
-        }
-
         $link = $this->linkTable->byNewsId($newsId);
         if ($link === null) {
             return ['action' => 'skipped', 'reason' => 'not_linked'];
@@ -75,10 +71,10 @@ class Updater
         $timeCheckSeconds = (int)($config['time_check'] ?? 0) * 3600;
 
         // Атомарный клейм: и проверка зрелости по TTL, и запись last_check_at — одним UPDATE
-        // с affected-rows. Иначе параллельные запросы к публичному ajax.php с одним news_id
-        // читали бы один устаревший last_check_at и все шли бы в API (TOCTOU, умножение расхода
-        // платной квоты). Клейм выигрывает ровно один процесс; остальные и не созревшие посты
-        // получают too_soon и в API не идут.
+        // с affected-rows. Крон дёргается по расписанию хостинга; при слишком частом расписании
+        // прогоны могут наложиться. Клейм гарантирует, что созревший пост обновит ровно один
+        // прогон — остальные (и ещё не созревшие посты) получают too_soon и в API не идут, не
+        // умножая расход платной квоты.
         if (!$this->linkTable->claimForCheck($newsId, $now, $timeCheckSeconds, $maxFail)) {
             return ['action' => 'skipped', 'reason' => 'too_soon'];
         }

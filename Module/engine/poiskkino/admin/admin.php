@@ -26,6 +26,19 @@ if (isset($_REQUEST['pk_ajax'])) {
     exit;
 }
 
+// ID-поля связи должны существовать всегда — само-восстановление при заходе в админку модуля (после
+// ajax-выхода, чтобы не дёргать на каждый запрос поиска); заодно чистим устаревшие поля прошлых версий.
+// Дешёвый идемпотентный гейт: заводит/чистит только недостающее. Сбой (DLE 2026 без автосоздания, нет
+// прав на xfields.txt) приходит и исключением, и в массиве 'errors' — логируем оба, не глотаем молча.
+try {
+    $pkFieldsResult = \Poiskkino\Dle\Xfields::ensureConfiguredFieldsIfMissing(poiskkino_config());
+    if (!empty($pkFieldsResult['errors'])) {
+        (new \Poiskkino\Dle\Logger('api'))->warn('провижен полей модуля: ' . implode('; ', $pkFieldsResult['errors']));
+    }
+} catch (\Throwable $e) {
+    (new \Poiskkino\Dle\Logger('api'))->error('провижен полей модуля провален: ' . $e->getMessage());
+}
+
 $poiskkinoPages = ['main', 'settings', 'import', 'log'];
 $poiskkinoPage = in_array($_GET['pk_page'] ?? '', $poiskkinoPages, true) ? $_GET['pk_page'] : 'main';
 

@@ -24,75 +24,99 @@ class PosterStore
      */
     public function download(int $kpId, string $posterUrl): ?string
     {
+        $subdir = trim((string)($this->config['poster_subdir'] ?? ''), '/');
+
+        return $this->store((string)$kpId, $subdir, $posterUrl, $kpId);
+    }
+
+    /**
+     * Скачивает кадр эпизода (still) в uploads/<episode_still_subdir>/<seriesId>_s{season}e{episode}.jpg
+     * — отдельное имя файла на каждый эпизод, чтобы кадры не перезаписывали друг друга и постер
+     * серии. Возвращает веб-путь либо null (тот же контракт «некритично, но не молча», что и у
+     * постеров). Используется пакетным импортом сериала как картинка поста-эпизода.
+     */
+    public function downloadStill(int $seriesId, int $seasonNum, int $episodeNum, string $stillUrl): ?string
+    {
+        $subdir = trim((string)($this->config['episode_still_subdir'] ?? ''), '/');
+        $slug = $seriesId . '_s' . (int)$seasonNum . 'e' . (int)$episodeNum;
+
+        return $this->store($slug, $subdir, $stillUrl, $seriesId);
+    }
+
+    /**
+     * Общее скачивание картинки CDN в uploads/<subdir>/<slug>.jpg с проверкой, что это
+     * изображение, и возвратом веб-пути. Разделяемо постерами и кадрами эпизодов; $logKpId —
+     * только для журнала. Все неудачи → null + Logger::warn (картинка некритична, но провал виден).
+     */
+    private function store(string $slug, string $subdir, string $url, int $logKpId): ?string
+    {
         if (empty($this->config['poster_download'])) {
             return null;
         }
 
         $logger = new Logger('import');
 
-        if ($kpId <= 0 || trim($posterUrl) === '') {
-            $logger->warn('постер: некорректные параметры, скачивание пропущено', ['kp_id' => $kpId, 'url' => $posterUrl]);
+        if ($slug === '' || trim($url) === '') {
+            $logger->warn('картинка: некорректные параметры, скачивание пропущено', ['kp_id' => $logKpId, 'slug' => $slug, 'url' => $url]);
             return null;
         }
 
         if (!function_exists('curl_init')) {
-            // Постер некритичен по контракту этого класса — не роняем вызывающий код,
+            // Картинка некритична по контракту этого класса — не роняем вызывающий код,
             // но отсутствие cURL для скачивания CDN-картинок обязано быть видно в логе.
-            $logger->warn('постер: расширение cURL недоступно, скачивание пропущено', ['kp_id' => $kpId]);
+            $logger->warn('картинка: расширение cURL недоступно, скачивание пропущено', ['kp_id' => $logKpId]);
             return null;
         }
 
-        $subdir = trim((string)($this->config['poster_subdir'] ?? ''), '/');
-        if ($subdir === '') {
-            $logger->warn('постер: poster_subdir не задан в конфиге, скачивание пропущено', ['kp_id' => $kpId]);
+        // subdir/slug — компоненты пути внутри uploads/. Жёсткий allowlist (только буквы/цифры/_/-,
+        // без слэшей и точек) не даёт '..'/абсолютным путям увести запись за пределы uploads/
+        // (path traversal) — независимо от того, кто и как сформировал конфиг/slug.
+        if ($subdir === '' || !preg_match('~^[A-Za-z0-9_-]+$~', $subdir)) {
+            $logger->warn('картинка: недопустимая подпапка uploads (разрешены только буквы/цифры/_/-), скачивание пропущено', ['kp_id' => $logKpId, 'subdir' => $subdir]);
             return null;
         }
-
-        // poster_subdir — одна подпапка внутри uploads/. Жёсткий allowlist (только буквы/цифры/_/-,
-        // без слэшей и точек) не даёт '..'/абсолютным путям увести запись постера за пределы
-        // uploads/ (path traversal) — независимо от того, кто и как сформировал конфиг.
-        if (!preg_match('~^[A-Za-z0-9_-]+$~', $subdir)) {
-            $logger->warn('постер: недопустимый poster_subdir (разрешены только буквы/цифры/_/-), скачивание пропущено', ['kp_id' => $kpId, 'subdir' => $subdir]);
+        if (!preg_match('~^[A-Za-z0-9_-]+$~', $slug)) {
+            $logger->warn('картинка: недопустимое имя файла (разрешены только буквы/цифры/_/-), скачивание пропущено', ['kp_id' => $logKpId, 'slug' => $slug]);
             return null;
         }
 
         $dir = rtrim(ROOT_DIR, '/') . '/uploads/' . $subdir;
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-            $logger->warn('постер: не удалось создать директорию', ['dir' => $dir, 'kp_id' => $kpId]);
+            $logger->warn('картинка: не удалось создать директорию', ['dir' => $dir, 'kp_id' => $logKpId]);
             return null;
         }
 
-        $body = $this->fetch($posterUrl, $kpId, $logger);
+        $body = $this->fetch($url, $logKpId, $logger);
         if ($body === null) {
             return null;
         }
 
-        $tmp = $dir . '/.' . $kpId . '.tmp';
+        $tmp = $dir . '/.' . $slug . '.tmp';
         if (@file_put_contents($tmp, $body, LOCK_EX) === false) {
-            $logger->warn('постер: не удалось записать временный файл', ['dir' => $dir, 'kp_id' => $kpId]);
+            $logger->warn('картинка: не удалось записать временный файл', ['dir' => $dir, 'kp_id' => $logKpId]);
             return null;
         }
 
         if (@getimagesize($tmp) === false) {
             @unlink($tmp);
-            $logger->warn('постер: скачанный файл не является изображением', ['url' => $posterUrl, 'kp_id' => $kpId]);
+            $logger->warn('картинка: скачанный файл не является изображением', ['url' => $url, 'kp_id' => $logKpId]);
             return null;
         }
 
-        $path = $dir . '/' . $kpId . '.jpg';
+        $path = $dir . '/' . $slug . '.jpg';
         if (!@rename($tmp, $path)) {
             @unlink($tmp);
-            $logger->warn('постер: не удалось сохранить файл', ['path' => $path, 'kp_id' => $kpId]);
+            $logger->warn('картинка: не удалось сохранить файл', ['path' => $path, 'kp_id' => $logKpId]);
             return null;
         }
 
         global $config;
         if (empty($config['http_home_url'])) {
-            $logger->warn('постер: http_home_url не задан в конфиге DLE, веб-путь не построить', ['kp_id' => $kpId]);
+            $logger->warn('картинка: http_home_url не задан в конфиге DLE, веб-путь не построить', ['kp_id' => $logKpId]);
             return null;
         }
 
-        return rtrim($config['http_home_url'], '/') . '/uploads/' . $subdir . '/' . $kpId . '.jpg';
+        return rtrim($config['http_home_url'], '/') . '/uploads/' . $subdir . '/' . $slug . '.jpg';
     }
 
     /** cURL-скачивание тела ответа CDN; таймауты — из конфига модуля, SSL-верификация включена. */

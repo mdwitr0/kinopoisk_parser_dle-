@@ -1,6 +1,6 @@
 <?php
 // Запись новостей DLE: создание поста при импорте/заполнении из редактора (_post +
-// _post_extras + _post_extras_cats) и обновление данных при ленивой проверке/кроне
+// _post_extras + _post_extras_cats) и обновление данных кроном
 // (_post.xfields, короткий/полный текст). Общий слой для Import и Updater.
 //
 // xfields хранятся в колонке _post.xfields парами name|value через '||' (см.

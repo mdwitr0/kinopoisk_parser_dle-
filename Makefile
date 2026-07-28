@@ -11,7 +11,7 @@ check-version:
 
 $(ZIP): check-version
 	rm -f $@
-	zip -r -q $@ Module -x 'Module/engine/poiskkino/log/*' 'Module/engine/poiskkino/data/config.php' 'Module/engine/poiskkino/data/update_state.json'
+	zip -r -q $@ Module -x 'Module/engine/poiskkino/log/*' 'Module/engine/poiskkino/data/config.php' 'Module/engine/poiskkino/data/update_state.json' 'Module/engine/poiskkino/data/cache_*.json'
 
 update-v$(VERSION).json: $(ZIP)
 	bash .ops/generate-manifest.sh $(ZIP)

@@ -73,7 +73,7 @@ function poiskkino_token_widget_html(array $w): string
             . '<span class="pk-limit-label">запросов осталось</span></div>'
             . '<div class="progress"><div class="progress-bar ' . $barClass . '" style="width:' . $percent . '%"></div></div>'
             . '<p>' . poiskkino_h($w['message'] ?? '') . '</p>'
-            . '<p>Сброс лимита: ' . poiskkino_h($resetHuman !== '' ? $resetHuman : 'неизвестно') . '</p>'
+            . '<p>Лимит обновится: ' . poiskkino_h($resetHuman !== '' ? $resetHuman : 'неизвестно') . '</p>'
             . $dashboardBtn;
     }
 
@@ -82,11 +82,11 @@ function poiskkino_token_widget_html(array $w): string
         'nokey' => 'Ключ не задан',
         'dead' => 'Ключ не работает',
         'bad' => 'Лимит исчерпан',
-        'error' => 'Нет связи с API',
+        'error' => 'Нет связи с ПоискКино',
     ];
     $title = $titles[$state] ?? 'Статус неизвестен';
     $resetHuman = (string) ($w['reset_human'] ?? '');
-    $resetLine = $resetHuman !== '' ? ('<p>Сброс лимита: ' . poiskkino_h($resetHuman) . '</p>') : '';
+    $resetLine = $resetHuman !== '' ? ('<p>Лимит обновится: ' . poiskkino_h($resetHuman) . '</p>') : '';
 
     // Ключа нет / не работает — главное действие «Получить ключ» (регистрация + выпуск токена),
     // а не «Обновить тариф» (управление тарифом бессмысленно без ключа). Показываем обе.
@@ -124,7 +124,7 @@ function poiskkino_token_panel_class(string $state): string
  * Плашка самообновления. $manifest — свежепойманный ответ checkForUpdate() в ЭТОМ запросе
  * (сеть не дёргаем повторно в рендере), либо null, если проверка сейчас не подошла по сроку —
  * тогда известен только hasUpdate(). Зеркалится в JS (pkRenderSelfUpdateBanner) для кнопки
- * «Проверить сейчас».
+ * «Проверить обновления».
  */
 function poiskkino_selfupdate_banner_html(?array $manifest, bool $hasUpdate, ?string $checkError, string $localVersion): string
 {
@@ -137,20 +137,20 @@ function poiskkino_selfupdate_banner_html(?array $manifest, bool $hasUpdate, ?st
         $isNewer = $remoteVersion !== '' && version_compare($remoteVersion, $localVersion, '>');
 
         if (!$isNewer) {
-            return '<div class="alert alert-success"><p>Установлена актуальная версия ' . poiskkino_h($localVersion) . '.</p></div>';
+            return '<div class="alert alert-success"><p>Установлена последняя версия ' . poiskkino_h($localVersion) . '.</p></div>';
         }
 
         if (!empty($manifest['requires_reinstall'])) {
             $url = poiskkino_safe_url((string) ($manifest['url'] ?? ''));
             if ($url === '') {
                 return '<div class="alert alert-danger"><h4>Требуется переустановка</h4>'
-                    . '<p>Версия ' . poiskkino_h($remoteVersion) . ' требует переустановки, но ссылка на архив в '
-                    . 'манифесте отсутствует или имеет недопустимую схему (ожидается http/https).</p></div>';
+                    . '<p>Версию ' . poiskkino_h($remoteVersion) . ' нельзя скачать: в файле обновлений нет правильной '
+                    . 'ссылки на архив. Скачайте новую версию на poiskkino.dev.</p></div>';
             }
 
             return '<div class="alert alert-warning"><h4>Требуется переустановка</h4>'
-                . '<p>Версия ' . poiskkino_h($remoteVersion) . ' меняет XML-хуки/SQL модуля и требует переустановки '
-                . 'через менеджер плагинов DLE. Скачайте архив: <a href="' . poiskkino_h($url) . '" target="_blank">'
+                . '<p>Версия ' . poiskkino_h($remoteVersion) . ' ставится только через менеджер плагинов DLE — '
+                . 'автоматическое обновление её не поставит. Скачайте архив и установите его: <a href="' . poiskkino_h($url) . '" target="_blank">'
                 . poiskkino_h($url) . '</a>.</p></div>';
         }
 
@@ -168,10 +168,10 @@ function poiskkino_selfupdate_banner_html(?array $manifest, bool $hasUpdate, ?st
     }
 
     if ($hasUpdate) {
-        return '<div class="alert alert-info"><p>Доступна новая версия. Нажмите «Проверить сейчас» для подробностей.</p></div>';
+        return '<div class="alert alert-info"><p>Доступна новая версия. Нажмите «Проверить обновления» для подробностей.</p></div>';
     }
 
-    return '<div class="alert alert-success"><p>Установлена актуальная версия ' . poiskkino_h($localVersion) . '.</p></div>';
+    return '<div class="alert alert-success"><p>Установлена последняя версия ' . poiskkino_h($localVersion) . '.</p></div>';
 }
 
 $config = $config ?? [];
@@ -231,7 +231,7 @@ ob_start();
         <h3 class="panel-title">Статус ключа</h3>
         <div class="heading-elements">
             <button type="button" id="pk-token-refresh" class="btn btn-default btn-sm">
-                <i class="fa fa-refresh"></i> Обновить показания
+                <i class="fa fa-refresh"></i> Проверить ключ
             </button>
         </div>
     </div>
@@ -239,15 +239,15 @@ ob_start();
 </div>
 
 <div class="panel panel-default">
-    <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-cube"></i> Модуль</h3></div>
+    <div class="panel-heading"><h3 class="panel-title"><i class="fa fa-cube"></i> Версия модуля</h3></div>
     <div class="panel-body">
         <p>Установленная версия: <strong><?= poiskkino_h($pkLocalVersion) ?></strong></p>
         <div id="pk-selfupdate-banner"><?= poiskkino_selfupdate_banner_html($pkUpdateManifest, $pkHasUpdate, $pkUpdateCheckError, $pkLocalVersion) ?></div>
         <div id="pk-selfupdate-actions" class="pk-actions">
             <?php if ($pkShowUpdateButton) : ?>
-            <button type="button" id="pk-selfupdate-run" class="btn btn-primary btn-sm"><i class="fa fa-download"></i> Обновить</button>
+            <button type="button" id="pk-selfupdate-run" class="btn btn-primary btn-sm"><i class="fa fa-download"></i> Обновить модуль</button>
             <?php endif; ?>
-            <button type="button" id="pk-selfupdate-check" class="btn btn-default btn-sm"><i class="fa fa-refresh"></i> Проверить сейчас</button>
+            <button type="button" id="pk-selfupdate-check" class="btn btn-default btn-sm"><i class="fa fa-refresh"></i> Проверить обновления</button>
         </div>
     </div>
 </div>
@@ -326,14 +326,14 @@ ob_start();
                 + '<span class="pk-limit-label">запросов осталось</span></div>'
                 + '<div class="progress"><div class="progress-bar ' + barClass + '" style="width:' + percent + '%"></div></div>'
                 + '<p>' + pkEsc(w.message || '') + '</p>'
-                + '<p>Сброс лимита: ' + pkEsc(w.reset_human || 'неизвестно') + '</p>'
+                + '<p>Лимит обновится: ' + pkEsc(w.reset_human || 'неизвестно') + '</p>'
                 + dashboardBtn;
         }
 
         var alertClass = (state === 'nokey' || state === 'error') ? 'alert-warning' : 'alert-danger';
-        var titles = {nokey: 'Ключ не задан', dead: 'Ключ не работает', bad: 'Лимит исчерпан', error: 'Нет связи с API'};
+        var titles = {nokey: 'Ключ не задан', dead: 'Ключ не работает', bad: 'Лимит исчерпан', error: 'Нет связи с ПоискКино'};
         var title = titles[state] || 'Статус неизвестен';
-        var resetLine = w.reset_human ? ('<p>Сброс лимита: ' + pkEsc(w.reset_human) + '</p>') : '';
+        var resetLine = w.reset_human ? ('<p>Лимит обновится: ' + pkEsc(w.reset_human) + '</p>') : '';
         var getKeyBtn = ((state === 'nokey' || state === 'dead') && w.get_key_url)
             ? '<a href="' + pkEsc(w.get_key_url) + '" target="_blank" class="btn btn-success"><i class="fa fa-key"></i> Получить ключ</a>'
             : '';
@@ -352,10 +352,10 @@ ob_start();
             var w = json.data || {};
             body.innerHTML = pkRenderTokenWidgetBody(w);
             if (box) { box.className = 'panel ' + pkStatePanelClass(w.state || 'error'); }
-            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-refresh"></i> Обновить показания'; }
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-refresh"></i> Проверить ключ'; }
         }).catch(function (err) {
-            body.innerHTML = '<div class="alert alert-danger"><p>Не удалось обновить показания: ' + pkEsc(err.message) + '</p></div>';
-            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-refresh"></i> Обновить показания'; }
+            body.innerHTML = '<div class="alert alert-danger"><p>Не удалось проверить ключ: ' + pkEsc(err.message) + '</p></div>';
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-refresh"></i> Проверить ключ'; }
         });
     }
 
@@ -378,7 +378,7 @@ ob_start();
         b.type = 'button';
         b.id = 'pk-selfupdate-run';
         b.className = 'btn btn-primary btn-sm';
-        b.innerHTML = '<i class="fa fa-download"></i> Обновить';
+        b.innerHTML = '<i class="fa fa-download"></i> Обновить модуль';
         b.addEventListener('click', pkRunSelfUpdate);
         wrap.insertBefore(b, wrap.firstChild);
     }
@@ -394,7 +394,7 @@ ob_start();
         var isNewer = remoteVersion !== '' && pkVersionCompare(remoteVersion, PK_LOCAL_VERSION) > 0;
 
         if (!isNewer) {
-            container.innerHTML = '<div class="alert alert-success"><p>Установлена актуальная версия ' + pkEsc(PK_LOCAL_VERSION) + '.</p></div>';
+            container.innerHTML = '<div class="alert alert-success"><p>Установлена последняя версия ' + pkEsc(PK_LOCAL_VERSION) + '.</p></div>';
             pkRemoveUpdateButton();
             return;
         }
@@ -403,14 +403,14 @@ ob_start();
             var reinstallUrl = pkSafeUrl(manifest.url);
             if (reinstallUrl === '') {
                 container.innerHTML = '<div class="alert alert-danger"><h4>Требуется переустановка</h4>'
-                    + '<p>Версия ' + pkEsc(remoteVersion) + ' требует переустановки, но ссылка на архив в манифесте '
-                    + 'отсутствует или имеет недопустимую схему (ожидается http/https).</p></div>';
+                    + '<p>Версию ' + pkEsc(remoteVersion) + ' нельзя скачать: в файле обновлений нет правильной '
+                    + 'ссылки на архив. Скачайте новую версию на poiskkino.dev.</p></div>';
                 pkRemoveUpdateButton();
                 return;
             }
             container.innerHTML = '<div class="alert alert-warning"><h4>Требуется переустановка</h4>'
-                + '<p>Версия ' + pkEsc(remoteVersion) + ' меняет XML-хуки/SQL модуля и требует переустановки через '
-                + 'менеджер плагинов DLE. Скачайте архив: <a href="' + pkEsc(reinstallUrl) + '" target="_blank">'
+                + '<p>Версия ' + pkEsc(remoteVersion) + ' ставится только через менеджер плагинов DLE — '
+                + 'автоматическое обновление её не поставит. Скачайте архив и установите его: <a href="' + pkEsc(reinstallUrl) + '" target="_blank">'
                 + pkEsc(reinstallUrl) + '</a>.</p></div>';
             pkRemoveUpdateButton();
             return;
@@ -449,15 +449,15 @@ ob_start();
                 container.innerHTML = '<div class="alert alert-success"><p>' + pkEsc(data.message || 'Обновление установлено.') + '</p>' + stepsHtml + '<p>Обновите страницу, чтобы увидеть новую версию.</p></div>';
                 pkRemoveUpdateButton();
             } else if (data.needs_reinstall) {
-                container.innerHTML = '<div class="alert alert-warning"><p>' + pkEsc(data.message || 'Требуется переустановка через менеджер плагинов.') + '</p>' + stepsHtml + '</div>';
+                container.innerHTML = '<div class="alert alert-warning"><p>' + pkEsc(data.message || 'Эту версию нужно установить через менеджер плагинов DLE.') + '</p>' + stepsHtml + '</div>';
                 pkRemoveUpdateButton();
             } else {
                 container.innerHTML = '<div class="alert alert-danger"><p>' + pkEsc(data.message || 'Обновление не удалось.') + '</p>' + stepsHtml + '</div>';
-                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-download"></i> Обновить'; }
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-download"></i> Обновить модуль'; }
             }
         }).catch(function (err) {
-            container.innerHTML = '<div class="alert alert-danger"><p>Ошибка запроса: ' + pkEsc(err.message) + '</p></div>';
-            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-download"></i> Обновить'; }
+            container.innerHTML = '<div class="alert alert-danger"><p>Не удалось выполнить запрос: ' + pkEsc(err.message) + '</p></div>';
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa fa-download"></i> Обновить модуль'; }
         });
     }
 

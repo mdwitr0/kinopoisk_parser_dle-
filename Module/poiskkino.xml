@@ -3,7 +3,7 @@
 	<name>ПоискКино — данные о фильмах</name>
 	<description>Автозаполнение и обновление новостей данными api.poiskkino.dev</description>
 	<icon></icon>
-	<version>0.1.1</version>
+	<version>0.2.0</version>
 	<dleversion>14.0</dleversion>
 	<versioncompare>greater</versioncompare>
 	<upgradeurl></upgradeurl>
@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS `{prefix}_poiskkino_news` (
 `news_id` INT UNSIGNED NOT NULL,
 `kp_id` INT UNSIGNED NOT NULL,
 `is_series` TINYINT(1) NOT NULL DEFAULT 0,
+`season_num` INT UNSIGNED NULL DEFAULT NULL,
+`episode_num` INT UNSIGNED NULL DEFAULT NULL,
 `status` VARCHAR(32) NOT NULL DEFAULT '',
 `seasons_json` TEXT NULL,
 `last_check_at` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -26,6 +28,7 @@ CREATE TABLE IF NOT EXISTS `{prefix}_poiskkino_news` (
 PRIMARY KEY (`id`),
 UNIQUE KEY `uniq_news` (`news_id`),
 KEY `idx_kp` (`kp_id`),
+KEY `idx_episode` (`kp_id`, `season_num`, `episode_num`),
 KEY `idx_due` (`completed`, `last_check_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;]]></mysqlinstall>
 	<mysqlupgrade><![CDATA[CREATE TABLE IF NOT EXISTS `{prefix}_poiskkino_news` (
@@ -33,6 +36,8 @@ KEY `idx_due` (`completed`, `last_check_at`)
 `news_id` INT UNSIGNED NOT NULL,
 `kp_id` INT UNSIGNED NOT NULL,
 `is_series` TINYINT(1) NOT NULL DEFAULT 0,
+`season_num` INT UNSIGNED NULL DEFAULT NULL,
+`episode_num` INT UNSIGNED NULL DEFAULT NULL,
 `status` VARCHAR(32) NOT NULL DEFAULT '',
 `seasons_json` TEXT NULL,
 `last_check_at` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -43,14 +48,15 @@ KEY `idx_due` (`completed`, `last_check_at`)
 PRIMARY KEY (`id`),
 UNIQUE KEY `uniq_news` (`news_id`),
 KEY `idx_kp` (`kp_id`),
+KEY `idx_episode` (`kp_id`, `season_num`, `episode_num`),
 KEY `idx_due` (`completed`, `last_check_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;]]></mysqlupgrade>
 	<mysqlenable><![CDATA[]]></mysqlenable>
 	<mysqldisable><![CDATA[]]></mysqldisable>
 	<mysqldelete><![CDATA[DELETE FROM `{prefix}_admin_sections` WHERE `name`='poiskkino';]]></mysqldelete>
-	<phpinstall><![CDATA[]]></phpinstall>
-	<phpupgrade><![CDATA[]]></phpupgrade>
-	<phpenable><![CDATA[]]></phpenable>
+	<phpinstall><![CDATA[if (is_file(ENGINE_DIR . '/poiskkino/loader.php')) { include_once ENGINE_DIR . '/poiskkino/loader.php'; if (class_exists('\\Poiskkino\\Dle\\Xfields')) { \Poiskkino\Dle\Xfields::ensureConfiguredFieldsIfMissing(poiskkino_config()); } }]]></phpinstall>
+	<phpupgrade><![CDATA[if (is_file(ENGINE_DIR . '/poiskkino/loader.php')) { include_once ENGINE_DIR . '/poiskkino/loader.php'; if (class_exists('\\Poiskkino\\Dle\\Xfields')) { \Poiskkino\Dle\Xfields::ensureConfiguredFieldsIfMissing(poiskkino_config()); } }]]></phpupgrade>
+	<phpenable><![CDATA[if (is_file(ENGINE_DIR . '/poiskkino/loader.php')) { include_once ENGINE_DIR . '/poiskkino/loader.php'; if (class_exists('\\Poiskkino\\Dle\\Xfields')) { \Poiskkino\Dle\Xfields::ensureConfiguredFieldsIfMissing(poiskkino_config()); } }]]></phpenable>
 	<phpdisable><![CDATA[]]></phpdisable>
 	<phpdelete><![CDATA[]]></phpdelete>
 	<notice><![CDATA[Таблица poiskkino_news при удалении плагина сохраняется — в ней связки новостей с Kinopoisk ID.]]></notice>
