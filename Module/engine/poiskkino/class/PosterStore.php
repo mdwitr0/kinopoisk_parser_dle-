@@ -30,6 +30,29 @@ class PosterStore
     }
 
     /**
+     * Веб-путь уже скачанного постера фильма (uploads/<poster_subdir>/<kpId>.jpg), если файл лежит
+     * на диске; иначе null. БЕЗ скачивания — чтобы крон переиспользовал скачанный импортом постер,
+     * а не тянул его заново каждый прогон.
+     */
+    public function localWebPath(int $kpId): ?string
+    {
+        $subdir = trim((string)($this->config['poster_subdir'] ?? ''), '/');
+        if ($subdir === '' || !preg_match('~^[A-Za-z0-9_-]+$~', $subdir)) {
+            return null;
+        }
+        $slug = (string)$kpId;
+        $file = rtrim(ROOT_DIR, '/') . '/uploads/' . $subdir . '/' . $slug . '.jpg';
+        if (!is_file($file)) {
+            return null;
+        }
+        global $config;
+        if (empty($config['http_home_url'])) {
+            return null;
+        }
+        return rtrim($config['http_home_url'], '/') . '/uploads/' . $subdir . '/' . $slug . '.jpg';
+    }
+
+    /**
      * Скачивает кадр эпизода (still) в uploads/<episode_still_subdir>/<seriesId>_s{season}e{episode}.jpg
      * — отдельное имя файла на каждый эпизод, чтобы кадры не перезаписывали друг друга и постер
      * серии. Возвращает веб-путь либо null (тот же контракт «некритично, но не молча», что и у

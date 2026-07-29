@@ -23,6 +23,9 @@ class Updater
     /** @var LinkTable */
     private $linkTable;
 
+    /** @var PosterStore */
+    private $posterStore;
+
     /** @var Logger */
     private $logger;
 
@@ -30,12 +33,14 @@ class Updater
         ?ApiClient $api = null,
         ?Mapper $mapper = null,
         ?NewsWriter $newsWriter = null,
-        ?LinkTable $linkTable = null
+        ?LinkTable $linkTable = null,
+        ?PosterStore $posterStore = null
     ) {
         $this->api = $api ?? new ApiClient();
         $this->mapper = $mapper ?? new Mapper();
         $this->newsWriter = $newsWriter ?? new NewsWriter();
         $this->linkTable = $linkTable ?? new LinkTable();
+        $this->posterStore = $posterStore ?? new PosterStore();
         $this->logger = new Logger('update');
     }
 
@@ -108,7 +113,15 @@ class Updater
             $oldSeasonsJson = $link['seasons_json'] ?? null;
             $stateChanged = ($newStatus !== $oldStatus) || ($newSeasonsJson !== $oldSeasonsJson);
 
-            $this->newsWriter->update($newsId, $changes);
+            // Постер — в доп-поле постера локальным веб-путём при «сохранять на свой сайт»: берём
+            // уже скачанный импортом файл без повторной загрузки; если файла нет (настройку включили
+            // позже) — скачиваем один раз. Иначе крон затирал бы локальный постер remote-URL Mapper.
+            $posterWebPath = null;
+            if (!empty($config['poster_download']) && !empty($changes['poster_url'])) {
+                $posterWebPath = $this->posterStore->localWebPath($kpId)
+                    ?? $this->posterStore->download($kpId, (string)$changes['poster_url']);
+            }
+            $this->newsWriter->update($newsId, $changes, $posterWebPath);
 
             $snapshot = [
                 'last_check_at' => $now,

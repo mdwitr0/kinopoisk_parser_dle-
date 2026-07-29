@@ -37,12 +37,12 @@ class NewsWriter
         }
 
         $shortStory = (string)($changes['short_story'] ?? '');
-        if ($posterWebPath !== null && !empty($this->config['poster_download'])) {
-            $shortStory = '[img]' . $posterWebPath . "[/img]\r\n" . $shortStory;
-        }
         $fullStory = (string)($changes['full_story'] ?? '');
 
         $xfieldsMap = is_array($changes['xfields'] ?? null) ? $changes['xfields'] : [];
+        // Постер — в замапленное доп-поле постера (локальный веб-путь, если «сохранять на свой
+        // сайт» включено), а не в текст: short_story/full_story остаются только текстом.
+        $this->applyLocalPoster($xfieldsMap, $posterWebPath);
         $xfieldsString = $this->serializeXfields($xfieldsMap);
 
         $categoryIds = $this->resolveCategoryIds($changes['categories'] ?? []);
@@ -111,18 +111,14 @@ class NewsWriter
         $existingXfields = Xfields::parseData((string)($row['xfields'] ?? ''));
         $newXfields = is_array($changes['xfields'] ?? null) ? $changes['xfields'] : [];
         $mergedXfields = array_merge($existingXfields, $newXfields);
+        // Постер — в доп-поле постера (локальный веб-путь при «сохранять на свой сайт»), не в текст.
+        $this->applyLocalPoster($mergedXfields, $posterWebPath);
         $xfieldsString = $this->serializeXfields($mergedXfields);
 
         $sets = ["xfields = '" . $db->safesql($xfieldsString) . "'"];
 
         if (array_key_exists('short_story', $changes) && $changes['short_story'] !== null) {
-            $shortStory = (string)$changes['short_story'];
-            if ($posterWebPath !== null && !empty($this->config['poster_download'])
-                && strpos($shortStory, $posterWebPath) === false
-            ) {
-                $shortStory = '[img]' . $posterWebPath . "[/img]\r\n" . $shortStory;
-            }
-            $sets[] = "short_story = '" . $db->safesql($shortStory) . "'";
+            $sets[] = "short_story = '" . $db->safesql((string)$changes['short_story']) . "'";
         }
 
         if (array_key_exists('full_story', $changes) && $changes['full_story'] !== null) {
@@ -132,6 +128,26 @@ class NewsWriter
         $db->query('UPDATE ' . PREFIX . '_post SET ' . implode(', ', $sets) . ' WHERE id = ' . (int)$newsId);
 
         clear_cache(['news_', 'full_', 'allnews', 'sitemap']);
+    }
+
+    /**
+     * Локальный веб-путь скачанного постера кладём в замапленное доп-поле постера
+     * (field_map['poster.url'], по умолчанию «poster»), перекрывая remote-URL от Mapper.
+     * $posterWebPath === null (постер не скачивали) — поле не трогаем. Постер скачан, но доп-поле
+     * постера не замаплено — файл к посту не привязать: не молчим (warn), чтобы это было видно.
+     */
+    private function applyLocalPoster(array &$xfields, ?string $posterWebPath): void
+    {
+        if ($posterWebPath === null) {
+            return;
+        }
+        $fieldMap = is_array($this->config['field_map'] ?? null) ? $this->config['field_map'] : [];
+        $posterField = trim((string)($fieldMap['poster.url'] ?? ''));
+        if ($posterField === '') {
+            (new Logger('import'))->warn('постер скачан, но доп-поле постера (poster.url) не замаплено — постер к посту не привязан');
+            return;
+        }
+        $xfields[$posterField] = $posterWebPath;
     }
 
     /**
