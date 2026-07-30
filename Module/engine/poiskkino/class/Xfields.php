@@ -1,22 +1,29 @@
 <?php
-// Совместимость с DLE по допполям (xfields) для DLE 14–19 И DLE 2026.
-// В DLE 2026 удалены глобальные функции xfieldsload()/xfieldsdataload() (допполя теперь через
-// класс DLEXFields) — прямой вызов роняет модуль фаталом. Мы НЕ завязываемся на API DLEXFields:
-// на старых DLE зовём родные функции, на новых — сами разбираем те же СТАБИЛЬНЫЕ форматы, которые
-// модуль и так знает (engine/data/xfields.txt и колонку _post.xfields; NewsWriter::serializeXfields
-// пишет ровно этот формат). Пустой/нечитаемый справочник на новых DLE не выдаём за «полей нет» —
-// это разные вещи (канон: никаких тихих фолбэков); поломку окружения бросаем исключением.
+// Совместимость с DLE по допполям (xfields) для DLE 14–18 И DLE 19+.
+// Определения допполей ядро DLE хранит в РАЗНЫХ файлах в зависимости от версии:
+//   • DLE 14–18 — engine/data/xfields.txt (пайп-разделённый), глобальные xfieldsload()/xfieldsdataload();
+//   • DLE 19.0+ — engine/data/xfields.json (JSON, класс DLEXFields), глобальные функции убраны.
+// Версию определяем по $config['version_id'] (как само ядро DLE и референс-модуль), а не по наличию
+// функции — на новом DLE читаем json НАПРЯМУЮ (не через DLEXFields), на старом — родные функции с
+// фолбэком на разбор xfields.txt. Формат колонки _post.xfields (name|value||…) между версиями НЕ
+// менялся. Пустой/нечитаемый справочник за «полей нет» не выдаём — это разные вещи (канон: никаких
+// тихих фолбэков); битый json/txt и поломку окружения бросаем исключением.
 
 namespace Poiskkino\Dle;
 
 final class Xfields
 {
     /**
-     * Определения допполей сайта в формате xfieldsload(): [lineIdx => [0=>name, 1=>title, 2=>type, …]].
-     * DLE 14–19 — родная xfieldsload(); DLE 2026 — собственный разбор engine/data/xfields.txt.
+     * Определения допполей сайта в формате xfieldsload(): [idx => [0=>name, 1=>title, 3=>type, …]].
+     * DLE 19+ — собственный разбор engine/data/xfields.json (приведён к той же структуре); DLE 14–18 —
+     * родная xfieldsload(), а без неё — собственный разбор engine/data/xfields.txt.
      */
     public static function definitions(): array
     {
+        if (self::isNewXfieldsFormat()) {
+            return self::parseDefinitionsJson();
+        }
+
         if (\function_exists('xfieldsload')) {
             $fields = \xfieldsload();
 
@@ -27,8 +34,89 @@ final class Xfields
     }
 
     /**
+     * DLE 19.0+ хранит определения допполей в engine/data/xfields.json (ранее — xfields.txt). Признак —
+     * $config['version_id'] (строка вида "19.0"), как в ядре DLE и референс-модуле. Если версия почему-то
+     * не прочиталась — не гадаем «старый формат» молча: наличие engine/data/xfields.json (его создаёт
+     * только новый DLE) или отсутствие родной xfieldsload() тоже считаем новым форматом.
+     */
+    private static function isNewXfieldsFormat(): bool
+    {
+        global $config;
+
+        $version = isset($config['version_id']) ? (float) $config['version_id'] : 0.0;
+        if ($version >= 19.0) {
+            return true;
+        }
+        if ($version > 0.0) {
+            return false; // версия известна и < 19 — точно старый формат (xfields.txt)
+        }
+
+        // Версия не прочиталась — определяем по окружению, но без тихого фолбэка «полей нет».
+        if (\defined('ENGINE_DIR') && \is_file(ENGINE_DIR . '/data/xfields.json')) {
+            return true;
+        }
+
+        return !\function_exists('xfieldsload');
+    }
+
+    /**
+     * Разбор engine/data/xfields.json (DLE 19+) в структуру xfieldsload(): [idx => [0=>name,
+     * 1=>title, 3=>type]]. Схема ядра: {"fields": {"<name>": {"name","description","type",…}}, …} —
+     * подпись поля лежит в "description", тип в "type", имя = ключ (и дублируется в "name"). Берём только
+     * то, что нужно остальному коду (name/title/type); остальные ~40 ключей поля не трогаем. Значения в
+     * json уже без эскейпа &#124;/__NEWL__ (это эскейп txt-формата) — декодировать не нужно.
+     */
+    private static function parseDefinitionsJson(): array
+    {
+        if (!\defined('ENGINE_DIR')) {
+            throw new \RuntimeException('Xfields: ENGINE_DIR не определён — модуль загружен вне DLE');
+        }
+
+        $path = ENGINE_DIR . '/data/xfields.json';
+        if (!\is_file($path)) {
+            // Файла нет — на сайте (DLE 19+) не заведено ни одного допполя. Валидное пустое состояние.
+            return [];
+        }
+
+        $raw = \file_get_contents($path);
+        if ($raw === false) {
+            throw new \RuntimeException('Xfields: не удалось прочитать ' . $path);
+        }
+        if (\trim($raw) === '') {
+            return [];
+        }
+
+        $decoded = \json_decode($raw, true);
+        if (!\is_array($decoded)) {
+            // Битый xfields.json НЕ выдаём за «полей нет» (тихая потеря справочника) — поломка окружения.
+            throw new \RuntimeException('Xfields: engine/data/xfields.json повреждён (не JSON-объект)');
+        }
+
+        $fields = isset($decoded['fields']) && \is_array($decoded['fields']) ? $decoded['fields'] : [];
+
+        $out = [];
+        $idx = 0;
+        foreach ($fields as $key => $def) {
+            if (!\is_array($def)) {
+                continue;
+            }
+            $name = isset($def['name']) && (string) $def['name'] !== '' ? (string) $def['name'] : (string) $key;
+            if ($name === '') {
+                continue;
+            }
+            $out[$idx++] = [
+                0 => $name,
+                1 => isset($def['description']) ? (string) $def['description'] : '',
+                3 => isset($def['type']) ? (string) $def['type'] : '',
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
      * Разбор значения колонки _post.xfields в [name => value] — формат xfieldsdataload().
-     * DLE 14–19 — родная xfieldsdataload(); DLE 2026 — собственный разбор. Всегда массив (пустой
+     * DLE 14–18 — родная xfieldsdataload(); DLE 19+ — собственный разбор. Всегда массив (пустой
      * вход → []), чтобы array_merge текущих и новых полей в NewsWriter::update не падал на null.
      */
     public static function parseData(string $raw): array
@@ -135,7 +223,8 @@ final class Xfields
      * записи НЕ обнуляет engine/data/xfields.txt всего сайта (в отличие от «ftruncate+fwrite на месте»), а
      * незалоченные читатели через file() видят либо старый, либо новый файл целиком. Взаимное исключение
      * наших параллельных писателей (cron-импорт + сохранение настроек) — через flock на стабильном
-     * лок-файле модуля. DLE 2026 (нет `xfieldsload`) хранит поля иначе — там бросаем исключение (честно).
+     * лок-файле модуля. DLE 19+ хранит определения в xfields.json — там модуль поле не создаёт (бросаем
+     * честное исключение с инструкцией завести поле вручную), см. gate в начале метода.
      *
      * @return string '' — поле уже актуально (или чужую подпись не трогаем); 'created' — поле создано
      *                этим вызовом; 'updated' — переписана устаревшая подпись существующего поля
@@ -160,10 +249,12 @@ final class Xfields
         if (!\defined('ENGINE_DIR')) {
             throw new \RuntimeException('Xfields::ensureNewsField: ENGINE_DIR не определён — модуль вне DLE');
         }
-        if (!\function_exists('xfieldsload')) {
-            // DLE 2026: доп-поля через класс DLEXFields, не через engine/data/xfields.txt — запись
-            // туда ядро не увидит. Не делаем вид, что создали: честная ошибка, поле заводится вручную.
-            throw new \RuntimeException('автосоздание доп-поля недоступно на этой версии DLE (нет xfieldsload) — заведите поле «' . $name . '» вручную');
+        if (self::isNewXfieldsFormat()) {
+            // DLE 19+: определения допполей — в engine/data/xfields.json (класс DLEXFields), запись в
+            // xfields.txt ядро НЕ увидит. Не пишем в никуда и не выдаём за успех (это был бы тихий
+            // фолбэк): модуль такие поля читает, но не создаёт — как и зрелый референс-модуль. Честная
+            // инструкция вместо молчаливого no-op. После ручного создания поля модуль его увидит.
+            throw new \RuntimeException('на этой версии DLE (19+) доп-поля хранятся в engine/data/xfields.json — заведите поле «' . $name . '» (тип ' . $type . ') вручную в админке DLE → «Дополнительные поля», после этого модуль его подхватит');
         }
 
         $path = ENGINE_DIR . '/data/xfields.txt';
@@ -360,8 +451,9 @@ final class Xfields
      * сгенерирована модулем (isModuleGeneratedTitle) — поле, переименованное/присвоенное владельцем своей
      * подписью, НЕ трогаем (канон «поле владельца модуль не переписывает» — тем более не удаляет). Пишем
      * АТОМАРНО (temp + rename) под тем же локом, что и ensureNewsField, вырезая ровно строку(и) поля и их
-     * концы — остальные поля справочника остаются прежними байтами. DLE 2026 (нет xfieldsload) хранит поля
-     * иначе — чистить этим путём нечего, честно возвращаем это в errors (не притворяемся, что удалили).
+     * концы — остальные поля справочника остаются прежними байтами. DLE 19+ хранит определения в
+     * xfields.json — модуль их не переписывает; сообщаем про реально висящие устаревшие поля в errors
+     * (не притворяемся, что удалили, и не молчим), см. gate в начале метода.
      *
      * @param array $names Имена устаревших полей (config['obsolete_fields'])
      * @return array ['removed'=>[имена], 'errors'=>[имя=>текст]]
@@ -382,11 +474,22 @@ final class Xfields
         if (!\defined('ENGINE_DIR')) {
             throw new \RuntimeException('Xfields::removeObsoleteFields: ENGINE_DIR не определён — модуль вне DLE');
         }
-        if (!\function_exists('xfieldsload')) {
-            // DLE 2026: поля не в engine/data/xfields.txt — этим путём чистить нечего, не выдаём за успех.
+        if (self::isNewXfieldsFormat()) {
+            // DLE 19+: определения — в engine/data/xfields.json, модуль их читает, но не переписывает
+            // (как и референс-модуль; ручная сборка json-поля рискует испортить весь справочник сайта).
+            // Наши устаревшие поля туда попасть не могли (прошлые версии в json не писали), поэтому
+            // сообщаем ТОЛЬКО про реально висящие с нашей подписью — без ложных ошибок и без тихого пропуска.
+            $titles = [];
+            foreach (self::definitions() as $def) {
+                if (isset($def[0])) {
+                    $titles[(string) $def[0]] = isset($def[1]) ? (string) $def[1] : '';
+                }
+            }
             $errors = [];
             foreach ($targets as $n => $_) {
-                $errors[$n] = 'удаление доп-поля недоступно на этой версии DLE (нет xfieldsload) — удалите поле вручную';
+                if (isset($titles[$n]) && self::isModuleGeneratedTitle($titles[$n])) {
+                    $errors[$n] = 'устаревшее доп-поле «' . $n . '» на DLE 19+ модуль автоматически не удаляет — удалите его вручную в админке DLE → «Дополнительные поля»';
+                }
             }
 
             return ['removed' => [], 'errors' => $errors];
@@ -598,8 +701,8 @@ final class Xfields
 
     /**
      * Заводит список доп-полей `[[name, title, type], ...]` и переписывает свои устаревшие подписи. Пустое
-     * имя пропускаем (связка не пишется). Ошибку не глушим — собираем в errors[имя]=текст (напр. DLE 2026,
-     * где автосоздание недоступно). Актуальное поле или чужая подпись — no-op. Возвращает
+     * имя пропускаем (связка не пишется). Ошибку не глушим — собираем в errors[имя]=текст (напр. DLE 19+,
+     * где модуль поле не создаёт). Актуальное поле или чужая подпись — no-op. Возвращает
      * ['created','updated','errors'].
      */
     private static function ensureFieldList(array $fields): array
