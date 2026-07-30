@@ -447,7 +447,7 @@ ob_start();
             </div>
             <?php if (!empty($pkConfig['cron_secret'])): ?>
                 <label>Команда для планировщика (cron) на хостинге</label>
-                <pre>curl -X POST -d "secret=<?= htmlspecialchars((string)$pkConfig['cron_secret'], ENT_QUOTES) ?>" <?= htmlspecialchars(rtrim((string)($config['http_home_url'] ?? ''), '/'), ENT_QUOTES) ?>/engine/ajax/poiskkino_cron.php</pre>
+                <pre>curl -X POST -d "secret=<?= htmlspecialchars((string)$pkConfig['cron_secret'], ENT_QUOTES) ?>" <?= htmlspecialchars(rtrim((string)($config['http_home_url'] ?? ''), '/'), ENT_QUOTES) ?>/poiskkino_cron.php</pre>
                 <p class="help-block">Добавьте её в cron на сервере (через crontab или раздел «Cron» в панели управления хостингом).</p>
             <?php endif; ?>
         </div>

@@ -9,6 +9,13 @@ if (!defined('DATALIFEENGINE')) {
 
 include_once ENGINE_DIR . '/poiskkino/loader.php';
 
+// На PHP ниже 7.1 модуль не активируется (loader.php выставил флаг) — его классы на таком PHP
+// не определены, и обращение к ним уронило бы админку. Показываем причину и что делать, останавливаемся.
+if (!defined('POISKKINO_DLE_ACTIVE') || !POISKKINO_DLE_ACTIVE) {
+    echo '<div class="alert alert-danger">Модуль ПоискКино требует PHP 7.1 или новее. На сервере сейчас PHP ' . htmlspecialchars(PHP_VERSION, ENT_QUOTES, 'UTF-8') . '. Обновите версию PHP в панели управления хостингом, затем откройте раздел снова.</div>';
+    return;
+}
+
 // Version-gated PHP-миграции при заходе в админку новой версии модуля (простые ALTER без
 // переустановки XML). Ошибки шагов логируются внутри и не должны рушить админку.
 try {

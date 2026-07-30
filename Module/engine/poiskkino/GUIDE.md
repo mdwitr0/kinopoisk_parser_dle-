@@ -171,13 +171,13 @@
 Формат команды:
 
 ```
-curl -X POST -d "secret=ВАШ_СЕКРЕТ" https://ваш-сайт/engine/ajax/poiskkino_cron.php
+curl -X POST -d "secret=ВАШ_СЕКРЕТ" https://ваш-сайт/poiskkino_cron.php
 ```
 
 Строка в `crontab` с запуском каждые 30 минут выглядит так:
 
 ```
-*/30 * * * * curl -sS -X POST -d "secret=ВАШ_СЕКРЕТ" https://ваш-сайт/engine/ajax/poiskkino_cron.php >/dev/null 2>&1
+*/30 * * * * curl -sS -X POST -d "secret=ВАШ_СЕКРЕТ" https://ваш-сайт/poiskkino_cron.php >/dev/null 2>&1
 ```
 
 Рекомендуемый интервал — раз в 15–60 минут.

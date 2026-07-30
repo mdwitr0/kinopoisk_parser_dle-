@@ -1,5 +1,5 @@
 <?php
-// Обработчик крона (включается шимом engine/ajax/poiskkino_cron.php): проверка секрета
+// Обработчик крона (включается корневым шимом poiskkino_cron.php): проверка секрета
 // из POST-тела → Updater::cronRun. При исчерпанном лимите — остановка прогона с логом
 // (логирование — внутри Updater::cronRun).
 if (!defined('DATALIFEENGINE')) {
@@ -10,6 +10,14 @@ if (!defined('DATALIFEENGINE')) {
 include_once __DIR__ . '/boot.php';
 
 header('Content-Type: application/json; charset=utf-8');
+
+// На PHP ниже 7.1 модуль не активируется (loader.php выставил флаг) — классы модуля не определены.
+// Отдаём честную ошибку планировщику, а не роняем эндпоинт в неперехватываемый фатал.
+if (!defined('POISKKINO_DLE_ACTIVE') || !POISKKINO_DLE_ACTIVE) {
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'php_version']);
+    exit;
+}
 
 // Секрет — только в теле POST (не в GET, не оседает в логах веб-серверов). Пустой секрет
 // в конфиге ТОЖЕ запрещает доступ: hash_equals('', '') вернул бы true, поэтому пустой

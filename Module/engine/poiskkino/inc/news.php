@@ -11,6 +11,13 @@ if (!defined('DATALIFEENGINE')) {
 // ещё не подключены, грузим сами.
 include_once ENGINE_DIR . '/poiskkino/loader.php';
 
+// На PHP ниже 7.1 модуль не активируется (loader.php выставил флаг). Классы/функции модуля на
+// таком PHP не определены — молча выходим, не показывая панель ПоискКино: форма новости DLE
+// остаётся рабочей. Это не тихий фолбэк функциональности — причина записана в error_log сервера.
+if (!defined('POISKKINO_DLE_ACTIVE') || !POISKKINO_DLE_ACTIVE) {
+    return;
+}
+
 // Этот файл вклеен в форму add/editnews ЛЮБОЙ новости сайта. Сбой чтения конфига модуля не должен
 // ронять весь редактор в белый экран — честно логируем и просто не показываем панель ПоискКино
 // (форма новости DLE продолжает работать). Это не тихий фолбэк: ошибка видна в журнале.
@@ -39,9 +46,6 @@ try {
     (new \Poiskkino\Dle\Logger('api'))->error('провижен полей модуля в редакторе провален: ' . $pkFieldsErr->getMessage());
 }
 $pkAjaxUrl = $config['http_home_url'] . 'admin.php?mod=poiskkino&pk_ajax=1';
-// ?v=<версия>: cache-buster, чтобы после самообновления модуля браузер редактора не тянул
-// старый закэшированный poiskkino.js (URL файла статичен, меняется только версия).
-$pkJsUrl = $config['http_home_url'] . 'engine/poiskkino/inc/js/poiskkino.js?v=' . rawurlencode(POISKKINO_DLE_VERSION);
 ?>
 <div class="panel panel-default pk-search-panel">
     <div class="panel-heading"><i class="fa fa-film position-left"></i>Заполнить из ПоискКино</div>
@@ -124,4 +128,25 @@ window.PoiskkinoDle = {
     dashboardUrl: <?= json_encode((string) $pkConfig['dashboard_url'], JSON_UNESCAPED_UNICODE) ?>
 };
 </script>
-<script src="<?= htmlspecialchars($pkJsUrl, ENT_QUOTES, $config['charset']) ?>"></script>
+<script>
+<?php
+// JS редактора вклеиваем ПРЯМО в страницу, а не отдаём ссылкой <script src="…/engine/…">:
+// начиная с DLE 19 каталог /engine/ закрыт от прямых HTTP-запросов (engine/.htaccess —
+// «Require all denied»), и внешняя ссылка вернула бы 403 — панель поиска молча перестала бы
+// работать. Инлайн работает на всех версиях DLE и любом веб-сервере. Файл наш, </script>
+// внутри не встречается — экранирование не требуется.
+$pkJsFile = ENGINE_DIR . '/poiskkino/inc/js/poiskkino.js';
+$pkJs = is_file($pkJsFile) ? file_get_contents($pkJsFile) : false;
+if ($pkJs !== false) {
+    echo $pkJs;
+} else {
+    // Файл модуля недоступен (битая установка) — это не штатная деградация: панель без JS
+    // не работает, поэтому громко пишем в журнал, а не молчим.
+    try {
+        (new \Poiskkino\Dle\Logger('api'))->error('редактор: не прочитан inc/js/poiskkino.js — панель поиска не работает');
+    } catch (\Throwable $pkJsIgnore) {
+    }
+    echo '/* poiskkino: inc/js/poiskkino.js unreadable */';
+}
+?>
+</script>

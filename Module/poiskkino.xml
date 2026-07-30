@@ -3,7 +3,7 @@
 	<name>ПоискКино — данные о фильмах</name>
 	<description>Автозаполнение и обновление новостей данными api.poiskkino.dev</description>
 	<icon></icon>
-	<version>0.2.4</version>
+	<version>0.2.5</version>
 	<dleversion>14.0</dleversion>
 	<versioncompare>greater</versioncompare>
 	<upgradeurl></upgradeurl>
@@ -81,13 +81,16 @@ KEY `idx_due` (`completed`, `last_check_at`)
 			<enabled>1</enabled>
 		</operation>
 	</file>
-	<file name="engine/ajax/poiskkino_cron.php">
+	<file name="poiskkino_cron.php">
 		<operation action="create">
 			<replacecode><![CDATA[<?php
 // Крон-эндпоинт модуля ПоискКино: обновление данных постов без ожидания просмотров.
+// Живёт в корне сайта (рядом с cron.php ядра DLE), а НЕ в /engine/: начиная с DLE 19 каталог
+// /engine/ закрыт от прямых HTTP-запросов (engine/.htaccess — «Require all denied»), и файл
+// внутри него вернул бы 403. Корневой эндпоинт доступен на всех версиях DLE и любом веб-сервере.
 // Секрет принимается только в POST-теле (не в GET — не оседает в логах веб-серверов).
 define('DATALIFEENGINE', true);
-define('ROOT_DIR', realpath(__DIR__ . '/../..'));
+define('ROOT_DIR', realpath(__DIR__));
 define('ENGINE_DIR', ROOT_DIR . '/engine');
 include_once ENGINE_DIR . '/poiskkino/cron.php';
 ]]></replacecode>

@@ -26,7 +26,7 @@
 
 | | |
 |---|---|
-| DLE | 14.0 – 19.x |
+| DLE | 14.0 – 20.x |
 | PHP | 7.4 – 8.3 |
 | MySQL / MariaDB | 5.7+ / 10.3+ |
 | Зависимости | cURL, ZipArchive — без Composer и ionCube |
@@ -48,7 +48,7 @@
 - создаёт таблицу связей `{prefix}_poiskkino_news` (какой пост какому Kinopoisk ID соответствует);
 - заводит служебные доп-поля `poiskkino_kp_id`, `poiskkino_season`, `poiskkino_episode`;
 - подключается к трём местам ядра (`engine/inc/addnews.php`, `engine/inc/editnews.php`,
-  `engine/modules/show.full.php`) и создаёт крон-эндпоинт `engine/ajax/poiskkino_cron.php`.
+  `engine/modules/show.full.php`) и создаёт крон-эндпоинт `poiskkino_cron.php` в корне сайта.
 
 ### Способ 2 — вручную
 
@@ -67,8 +67,8 @@
    - **`engine/modules/show.full.php`** — *перед* строкой
      `$category_id = intval( $row['category'] );`
      добавьте `include_once ENGINE_DIR . '/poiskkino/inc/view.php';`
-5. Создайте файл `engine/ajax/poiskkino_cron.php` с содержимым из блока
-   `<file name="engine/ajax/poiskkino_cron.php">` в `Module/poiskkino.xml`.
+5. Создайте файл `poiskkino_cron.php` в корне сайта с содержимым из блока
+   `<file name="poiskkino_cron.php">` в `Module/poiskkino.xml`.
 
 Затем переходите к [первой настройке](#первая-настройка).
 
@@ -129,7 +129,7 @@
 Команда выглядит так:
 
 ```
-curl -X POST -d "secret=ВАШ_СЕКРЕТ" https://ваш-сайт/engine/ajax/poiskkino_cron.php
+curl -X POST -d "secret=ВАШ_СЕКРЕТ" https://ваш-сайт/poiskkino_cron.php
 ```
 
 Рекомендуемый интервал — раз в **15–60 минут**.
