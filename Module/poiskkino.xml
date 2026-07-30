@@ -3,7 +3,7 @@
 	<name>ПоискКино — данные о фильмах</name>
 	<description>Автозаполнение и обновление новостей данными api.poiskkino.dev</description>
 	<icon></icon>
-	<version>0.2.3</version>
+	<version>0.2.4</version>
 	<dleversion>14.0</dleversion>
 	<versioncompare>greater</versioncompare>
 	<upgradeurl></upgradeurl>

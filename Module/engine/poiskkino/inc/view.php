@@ -13,18 +13,32 @@ if (!defined('DATALIFEENGINE')) {
 // $row['id'], а тег навигации отдаём через $tpl->set('{poiskkino-nav}', ...).
 include_once ENGINE_DIR . '/poiskkino/loader.php';
 
-$poiskkinoNewsId = isset($row['id']) ? (int)$row['id'] : 0;
-$poiskkinoLinkTable = new \Poiskkino\Dle\LinkTable();
-$poiskkinoLink = $poiskkinoNewsId > 0 ? $poiskkinoLinkTable->byNewsId($poiskkinoNewsId) : null;
-
-// Динамическая навигация. Строим блок по дереву связок сериала (kp_id) и отдаём в тег
-// {poiskkino-nav}. Тег выставляем ВСЕГДА (пустым, если пост не из сериала) — иначе незаполненный
-// {poiskkino-nav} остался бы в шаблоне вебмастера литералом.
+// Хук show.full крутится на КАЖДОМ просмотре новости для ЛЮБОГО посетителя. Плагин НЕ имеет права
+// уронить страницу новости в белый экран: любой сбой модуля (ошибка БД, битые данные связки, чужая
+// версия DLE, PHP-несовместимость) обязан деградировать в пустой блок навигации + честную запись в
+// журнал, но сама новость должна отрендериться. Поэтому вся работа — под catch(\Throwable). Это НЕ
+// тихий фолбэк: ошибка громко пишется в лог; молча теряется только НАШ необязательный блок навигации,
+// а не страница посетителя. Тег {poiskkino-nav} выставляем ВСЕГДА (пустым по умолчанию), иначе он
+// остался бы литералом в шаблоне вебмастера.
 $poiskkinoNavHtml = '';
-if ($poiskkinoLink && (int)($poiskkinoLink['kp_id'] ?? 0) > 0) {
-    $poiskkinoTree = $poiskkinoLinkTable->allByKpId((int)$poiskkinoLink['kp_id']);
-    $poiskkinoHome = isset($config['http_home_url']) ? (string)$config['http_home_url'] : '';
-    $poiskkinoNavHtml = \Poiskkino\Dle\Nav::render($poiskkinoLink, $poiskkinoTree, $poiskkinoHome);
+$poiskkinoNewsId = isset($row['id']) ? (int)$row['id'] : 0;
+try {
+    if ($poiskkinoNewsId > 0) {
+        $poiskkinoLinkTable = new \Poiskkino\Dle\LinkTable();
+        $poiskkinoLink = $poiskkinoLinkTable->byNewsId($poiskkinoNewsId);
+        if ($poiskkinoLink && (int)($poiskkinoLink['kp_id'] ?? 0) > 0) {
+            $poiskkinoTree = $poiskkinoLinkTable->allByKpId((int)$poiskkinoLink['kp_id']);
+            $poiskkinoHome = isset($config['http_home_url']) ? (string)$config['http_home_url'] : '';
+            $poiskkinoNavHtml = \Poiskkino\Dle\Nav::render($poiskkinoLink, $poiskkinoTree, $poiskkinoHome);
+        }
+    }
+} catch (\Throwable $poiskkinoErr) {
+    $poiskkinoNavHtml = '';
+    // Логгер тоже под защитой — даже сбой логирования не должен уронить страницу новости.
+    try {
+        (new \Poiskkino\Dle\Logger('api'))->error('навигация show.full не построена: ' . $poiskkinoErr->getMessage(), ['news_id' => $poiskkinoNewsId]);
+    } catch (\Throwable $poiskkinoIgnore) {
+    }
 }
 if (isset($tpl) && is_object($tpl) && method_exists($tpl, 'set')) {
     $tpl->set('{poiskkino-nav}', $poiskkinoNavHtml);
@@ -33,5 +47,8 @@ if (isset($tpl) && is_object($tpl) && method_exists($tpl, 'set')) {
     // допущение сломалось (правка ядра/сдвиг точки вставки), готовый блок навигации потерялся бы молча
     // и {poiskkino-nav} остался бы литералом в вёрстке. Не глотаем: честно логируем (только когда было
     // что вставлять — у обычного поста html пуст, шум не нужен).
-    (new \Poiskkino\Dle\Logger('api'))->warn('навигация не вставлена: $tpl->set недоступен на show.full', ['news_id' => $poiskkinoNewsId]);
+    try {
+        (new \Poiskkino\Dle\Logger('api'))->warn('навигация не вставлена: $tpl->set недоступен на show.full', ['news_id' => $poiskkinoNewsId]);
+    } catch (\Throwable $poiskkinoIgnore) {
+    }
 }

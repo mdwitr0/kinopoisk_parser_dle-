@@ -42,4 +42,15 @@ try {
 $poiskkinoPages = ['main', 'settings', 'import', 'log'];
 $poiskkinoPage = in_array($_GET['pk_page'] ?? '', $poiskkinoPages, true) ? $_GET['pk_page'] : 'main';
 
-include ENGINE_DIR . '/poiskkino/admin/' . $poiskkinoPage . '.php';
+// Раздел админки модуля не должен ронять всю админку DLE в белый экран при внутреннем сбое —
+// честно показываем ошибку в UI и пишем в журнал, но страница остаётся. Не тихий фолбэк: видно и там,
+// и там. (Парс-ошибку самого файла раздела try/catch не поймает — но файлы модуля проходят php -l.)
+try {
+    include ENGINE_DIR . '/poiskkino/admin/' . $poiskkinoPage . '.php';
+} catch (\Throwable $e) {
+    try {
+        (new \Poiskkino\Dle\Logger('api'))->error('раздел админки «' . $poiskkinoPage . '» упал: ' . $e->getMessage());
+    } catch (\Throwable $ignore) {
+    }
+    echo '<div class="alert alert-danger">Раздел модуля временно недоступен из-за внутренней ошибки — подробности в журнале модуля (ПоискКино → Журнал). ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '</div>';
+}

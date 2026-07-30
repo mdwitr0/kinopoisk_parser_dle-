@@ -23,7 +23,15 @@ use Poiskkino\Dle\Xfields;
 
 // --- Живые справочники сайта (не завязаны на кэш poiskkino_config(), можно читать сразу). ----
 
-$pkXfields = \Poiskkino\Dle\Xfields::definitions();
+// Справочник доп-полей — под защитой: сбой чтения (нет прав на файл, битый xfields.json на DLE 19+)
+// не должен ронять страницу настроек модуля в белый экран. При сбое честно логируем и продолжаем с
+// пустым списком (в <select> маппинга полей не будет — но страница откроется, ошибка видна в журнале).
+try {
+    $pkXfields = \Poiskkino\Dle\Xfields::definitions();
+} catch (\Throwable $pkXfErr) {
+    $pkXfields = [];
+    (new \Poiskkino\Dle\Logger('api'))->error('настройки: справочник доп-полей не прочитан: ' . $pkXfErr->getMessage());
+}
 $pkXfieldLabels = []; // имя xfield => подпись, для проверки допустимости маппинга и для <select>
 foreach ($pkXfields as $pkXfieldDef) {
     if (is_array($pkXfieldDef) && isset($pkXfieldDef[0]) && (string)$pkXfieldDef[0] !== '') {
