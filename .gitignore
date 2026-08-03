@@ -14,3 +14,6 @@ Module/engine/poiskkino/data/config.php
 Module/engine/poiskkino/data/update_state.json
 Module/engine/poiskkino/data/cache_*.json
 Module/engine/poiskkino/data/xfields.lock
+
+# артефакты playwright-скриншотов локальных проверок
+.playwright-mcp/
