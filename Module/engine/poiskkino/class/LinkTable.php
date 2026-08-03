@@ -21,8 +21,10 @@ class LinkTable
      * Всё дерево одного сериала (по kp_id) с заголовками постов — источник ДИНАМИЧЕСКОЙ навигации
      * (Nav::render на show.full): один индексированный запрос отдаёт сериал + все сезоны + все серии,
      * навигация строится на лету, хранимых полей-списков нет. INNER JOIN к _post отсекает удалённые
-     * посты (мёртвых ссылок в навигации не будет). Порядок — пре-обход дерева: сериал (season_num
-     * NULL) → по каждому сезону сначала пост-сезон (episode_num NULL), затем его серии по возрастанию.
+     * посты, `p.approve = 1` — неопубликованные (черновик серии не должен попадать в публичную
+     * навигацию; ядро DLE фильтрует свои переходы «пред./след. новость» так же). Порядок —
+     * пре-обход дерева: сериал (season_num NULL) → по каждому сезону сначала пост-сезон
+     * (episode_num NULL), затем его серии по возрастанию.
      *
      * Контракт строки (документирован в GUIDE «Данные навигации»): news_id, is_series, season_num,
      * episode_num, title, xfields. `p.xfields` — СЫРАЯ колонка допполей поста (формат name|value||…,
@@ -41,6 +43,7 @@ class LinkTable
             . ' FROM ' . PREFIX . '_poiskkino_news n'
             . ' INNER JOIN ' . PREFIX . '_post p ON p.id = n.news_id'
             . ' WHERE n.kp_id = ' . (int)$kpId
+            . ' AND p.approve = 1'
             . ' ORDER BY (n.season_num IS NULL) DESC, n.season_num ASC, (n.episode_num IS NULL) DESC, n.episode_num ASC',
             true
         );
