@@ -23,13 +23,21 @@ class LinkTable
      * навигация строится на лету, хранимых полей-списков нет. INNER JOIN к _post отсекает удалённые
      * посты (мёртвых ссылок в навигации не будет). Порядок — пре-обход дерева: сериал (season_num
      * NULL) → по каждому сезону сначала пост-сезон (episode_num NULL), затем его серии по возрастанию.
+     *
+     * Контракт строки (документирован в GUIDE «Данные навигации»): news_id, is_series, season_num,
+     * episode_num, title, xfields. `p.xfields` — СЫРАЯ колонка допполей поста (формат name|value||…,
+     * разбирается через Xfields::parseData): из неё вёрстка навигации берёт кадр эпизода и
+     * длительность для карточек серий. Тянем её всем деревом, а не отдельным запросом на карточку:
+     * иначе на сериале из N серий получилось бы N+1 запросов. Цена — по одной TEXT-колонке на пост
+     * дерева в памяти рендера; на реальных сериалах это десятки-сотни КБ, и это единственный способ
+     * отдать карточкам данные ОДНИМ запросом.
      */
     public function allByKpId(int $kpId): array
     {
         global $db;
 
         $rows = $db->super_query(
-            'SELECT n.news_id, n.is_series, n.season_num, n.episode_num, p.title'
+            'SELECT n.news_id, n.is_series, n.season_num, n.episode_num, p.title, p.xfields'
             . ' FROM ' . PREFIX . '_poiskkino_news n'
             . ' INNER JOIN ' . PREFIX . '_post p ON p.id = n.news_id'
             . ' WHERE n.kp_id = ' . (int)$kpId
